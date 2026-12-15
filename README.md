@@ -1,6 +1,6 @@
 # SEO Toolkit
 
-A Streamlit web app with eight SEO tools for day-to-day digital marketing work.
+A Streamlit web app with nine SEO tools for day-to-day digital marketing work.
 
 | Page | What it does |
 |---|---|
@@ -10,6 +10,7 @@ A Streamlit web app with eight SEO tools for day-to-day digital marketing work.
 | Keyword Ideas | Enter a keyword and get hundreds of related searches from Google's search suggestions (by country and language): questions, comparisons, prepositions and long-tail variations, tagged by search intent. With Search Console connected it shows your own impressions, clicks and position for each, plus the related queries you already rank for. Send the list to the clusterer or the AI writer. |
 | Keyword Clusterer | Paste or upload keywords (with volume) and get topic clusters, search intent, suggested page type, and optional mapping to your existing URLs. |
 | AI SEO Writer | Writes an SEO-optimized blog post, guide, listicle, comparison, landing page or service page with **Claude Haiku 5.5** (`claude-haiku-5-5`): SEO title, meta description, URL slug and the article, streamed as it's written. Can pull related queries from Search Console and rewrite an existing page. Scores the result on 12 on-page checks, shows a Google preview, lets you ask for changes or fix failing checks, and downloads Markdown or HTML. |
+| Page Copywriter | Writes a complete web page in your brand's voice with **Claude Haiku 5.5**: hero H1, H2 sections, H3 items, paragraphs, buttons, FAQ and calls to action, plus SEO title, meta description and slug. Reads your brand from your website (name, description, colours, logo, contact details, writing sample) and saves it to your account. Pick a page type (home, service, landing, about, location, product, contact) and the sections you want. Shows the page as a **designed preview** in your colours and font (Modern, Bold or Minimal style, desktop or mobile), a labelled copy document (H1/H2/H3), the HTML, and SEO checks. Downloads: a standalone HTML page, the copy as Markdown, or JSON. Ask for changes and it rewrites the page. It never invents testimonials or numbers: those come out as [placeholders] to fill in. |
 | Schema Generator | Form-based JSON-LD generator (Article, LocalBusiness, Product, Organization, FAQ, Breadcrumb, Event) with ready-to-paste code and where to paste it on WordPress, Shopify, Wix, Squarespace and Webflow. |
 | AI Visibility | Enter your brand, up to 4 competitors and a list of prompts. For each prompt and platform (ChatGPT, Claude, Gemini, Perplexity) tick which brands the answer cited. Shows citation rate per platform, share of voice, lost prompts (a competitor was cited, you weren't) and a trend chart. Audits are saved (to Supabase, or `data/` locally). |
 
@@ -104,6 +105,7 @@ pages/0_Dashboard.py    home page: search bar (site audit, page check, keyword i
 pages/1–8_*.py          one file per tool
 pages/9_Settings.py     your connections and keys; Users tab for admins
 accounts.py             Google sign-in, approved users, encrypted per-user keys
+page_builder.py         Page Copywriter: reads a brand from its website and renders the designed page
 gsc.py                  shared Google Search Console connection and queries
 seo_utils.py            shared fetching, HTML analysis, scoring and history storage (Supabase or CSV)
 site_audit.py           site audit crawler and issue rules

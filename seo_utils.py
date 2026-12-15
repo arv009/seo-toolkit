@@ -308,7 +308,8 @@ _HISTORY_TABLE = "history"
 
 # Keys that belong to each user. With sign-in on, these come only from the user's own saved settings,
 # never from the app secrets, so nobody uses the owner's keys by accident.
-USER_KEYS = {"ANTHROPIC_API_KEY", "GSC_SERVICE_ACCOUNT", "GSC_DEFAULT_SITE", "GSC_REFRESH_TOKEN", "GSC_ACCOUNT"}
+USER_KEYS = {"ANTHROPIC_API_KEY", "GSC_SERVICE_ACCOUNT", "GSC_DEFAULT_SITE", "GSC_REFRESH_TOKEN", "GSC_ACCOUNT",
+             "BRAND_PROFILE"}
 
 
 def _secret(name: str):

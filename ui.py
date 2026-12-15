@@ -299,6 +299,8 @@ TOOLS = [
      "Group keywords into topics, tag search intent and map each cluster to a page."),
     ("pages/8_AI_Writer.py", "AI SEO Writer", "edit_note", "Keywords & content", "ai-writer",
      "Write SEO-optimized articles and pages with Claude, then check them against on-page rules."),
+    ("pages/10_Page_Copywriter.py", "Page Copywriter", "web", "Keywords & content", "page-copywriter",
+     "Write a full web page in your brand's voice (H1, H2, H3, copy) and preview it as a designed page."),
     ("pages/6_Schema_Generator.py", "Schema Generator", "data_object", "Keywords & content", "schema",
      "Generate ready-to-paste JSON-LD structured data for articles, products, businesses and more."),
     ("pages/7_AI_Visibility.py", "AI Visibility", "smart_toy", "AI search", "ai-visibility",
