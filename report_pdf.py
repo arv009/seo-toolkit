@@ -240,7 +240,7 @@ def build_pdf(d: dict) -> bytes:
             rows.append([label, show(prev[key]), show(cur[key]), (note or "-", col)])
         pdf.table(["Metric", "Previous period", "This period", "Change"], rows, [3, 2, 2, 1.4])
         if g.get("daily"):
-            pdf.line_chart(g["daily"], label="Daily clicks:")
+            pdf.line_chart(g["daily"], label=g.get("chart_label", "Daily clicks:"))
         if g.get("top_queries"):
             pdf.h2("Top search queries")
             pdf.table(["Query", "Clicks", "Impressions", "Position"],

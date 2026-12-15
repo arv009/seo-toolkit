@@ -21,17 +21,18 @@ def search(prop: str, days: int = 28) -> dict:
         return {"clicks": clicks, "impressions": imp, "ctr": clicks / imp if imp else 0.0,
                 "position": float((df["position"] * df["impressions"]).sum() / imp) if imp else 0.0}, df
 
-    cur, daily = totals(start, end)
+    cur, _ = totals(start, end)
     prev, _ = totals(p_start, p_end)
-    daily = daily.rename(columns={"key": "date"}).sort_values("date")
     q = gsc.query(prop, start, end, ["query"], limit=1000).sort_values("clicks", ascending=False)
     pg = gsc.query(prop, start, end, ["page"], limit=1000).sort_values("clicks", ascending=False)
     qp = gsc.query(prop, start, end, ["query", "page"], limit=5000)
     wins = qp[(qp["position"].between(4, 20)) & (qp["impressions"] >= 50)].sort_values(
         "impressions", ascending=False).drop_duplicates("query")
+    weeks = gsc.weekly(prop, 16)
     return {"property": prop, "cur": cur, "prev": prev, "range": (start, end),
-            "daily_df": daily, "queries_df": q, "pages_df": pg, "wins_df": wins,
-            "daily": [(pd.Timestamp(d).strftime("%b %d"), float(c)) for d, c in zip(daily["date"], daily["clicks"])],
+            "weekly_df": weeks, "queries_df": q, "pages_df": pg, "wins_df": wins,
+            "daily": [(pd.Timestamp(w).strftime("%b %d"), float(c)) for w, c in zip(weeks["week"], weeks["clicks"])],
+            "chart_label": "Weekly clicks (last 16 full weeks):",
             "top_queries": [(r.key, r.clicks, r.impressions, r.position) for r in q.head(10).itertuples()],
             "top_pages": [(r.key, r.clicks, r.impressions, r.position) for r in pg.head(10).itertuples()],
             "quick_wins": [(r.query, r.impressions, r.position, r.page) for r in wins.head(10).itertuples()]}
@@ -105,7 +106,8 @@ def collect(prop: str | None, site: str | None) -> tuple[dict, dict, list[str]]:
                 {"metric": m, "this period": g["cur"][k], "previous period": g["prev"][k]}
                 for m, k in (("Clicks", "clicks"), ("Impressions", "impressions"), ("CTR", "ctr"),
                              ("Average position", "position"))]).assign(period=f"{s} to {e}", property=prop)
-            sheets["Daily"] = g["daily_df"][["date", "clicks", "impressions", "ctr", "position"]]
+            sheets["Weekly"] = g["weekly_df"].assign(week=lambda w: pd.to_datetime(w["week"]).dt.date).rename(
+                columns={"week": "week starting"})
             sheets["Queries"] = g["queries_df"].rename(columns={"key": "query"})
             sheets["Pages"] = g["pages_df"].rename(columns={"key": "page"})
             sheets["Quick wins"] = g["wins_df"][["query", "page", "clicks", "impressions", "ctr", "position"]]

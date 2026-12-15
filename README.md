@@ -17,7 +17,6 @@ A Streamlit web app with SEO tools, client workspaces and branded PDF reports fo
 | Page Copywriter | Writes a complete web page in your brand's voice with **Claude Haiku 5.5**: hero H1, H2 sections, H3 items, paragraphs, buttons, FAQ and calls to action, plus SEO title, meta description and slug. Reads your brand from your website (name, description, colours, logo, contact details, writing sample) and saves it to your account. Pick a page type (home, service, landing, about, location, product, contact) and the sections you want. Shows the page as a **designed preview** in your colours and font (Modern, Bold or Minimal style, desktop or mobile), a labelled copy document (H1/H2/H3), the HTML, and SEO checks. Downloads: a standalone HTML page, the copy as Markdown, or JSON. Ask for changes and it rewrites the page. It never invents testimonials or numbers: those come out as [placeholders] to fill in. |
 | Schema Generator | Form-based JSON-LD generator (Article, LocalBusiness, Product, Organization, FAQ, Breadcrumb, Event) with ready-to-paste code and where to paste it on WordPress, Shopify, Wix, Squarespace and Webflow. |
 | AI Visibility | Enter your brand, up to 4 competitors and a list of prompts. **Run automatically** on Claude (with web search), ChatGPT (OpenAI web search), Perplexity (Sonar), Gemini (Google Search grounding) and **Google AI Overviews** (through SerpApi: shows whether Google showed an AI Overview and which brands and sites it cited). Each platform uses your own key from Settings. The app ticks the brands each answer mentions; read the answers and their sources and correct the ticks. Platforms without a key can still be ticked by hand. Shows citation rate per platform, share of voice, lost prompts (a competitor was cited, you weren't) and a trend chart. Audits are saved (to Supabase, or `data/` locally), noting which rows were automatic. |
-| Backlinks | Compare your backlink profile with up to 5 competitors (domain rank 0-100, linking sites, referring domains, backlinks, share of followed links, spam score, broken backlinks), see each site's top referring domains and anchor text, and the **link gap**: sites that link to your competitors but not to you, ranked by how many competitors they link to and their authority. CSV downloads. Data from DataForSEO, billed pay-as-you-go to your own account (about US$0.02-0.05 per lookup); results are cached for a day. |
 | Clients | Keep each client's website, Search Console property, contact and brand profile together. Pick a client in the sidebar and the audit tools, Search Console, Page Copywriter brand and reports use their details, and saved audits are filed under them. The dashboard's **Your sites** cards show each site's latest health and flag new problems found by weekly audits. |
 | Client Report | A branded PDF (your agency name, colour and logo): headline numbers, your summary and next steps, search performance with a daily clicks chart, top queries and pages, quick wins (positions 4-20 with real demand), keyword rankings, the action plan, the latest site audit and what changed since the one before, Core Web Vitals, page changes and their results, and AI visibility. Sections without data are left out. |
 
@@ -115,7 +114,7 @@ Clients and report branding are stored with each user's encrypted settings. Loca
 
 - **Google Search Console:** **Connect Search Console** takes you to Google; pick your account and click Allow. Then choose your default property. An advanced option accepts a service account key instead.
 - **Claude (AI writer):** paste your Anthropic API key (from platform.claude.com) and click **Test and save**. Testing is free; writing is billed to your own Anthropic account.
-- **AI platforms & data** (all optional, each billed to your own account): OpenAI (ChatGPT), Perplexity, Gemini (Google AI Studio) and SerpApi (Google AI Overviews; free plan 250 searches a month) keys for AI Visibility, with an editable model name for each AI; and a DataForSEO API login for Backlinks. Keys are tested when you save them where the service allows, and stored encrypted.
+- **AI platforms & data** (all optional, each billed to your own account): OpenAI (ChatGPT), Perplexity, Gemini (Google AI Studio) and SerpApi (Google AI Overviews; free plan 250 searches a month) keys for AI Visibility, with an editable model name for each AI. Keys are tested when you save them where the service allows, and stored encrypted.
 - **Account:** who you're signed in as, and Sign out.
 - **Users** (admins only): approve or decline requests, add people by email, block or remove accounts.
 
@@ -127,12 +126,12 @@ Keyword Ideas uses Google's public search-suggestion endpoint, which needs no ke
 Home.py                 entry point: page setup, theme and the grouped sidebar navigation
 ui.py                   design system: CSS theme, page headers, cards, KPI cards, gauges, donuts, badges,
                         and the list of tools shown in the sidebar and on the dashboard
-pages/0_Dashboard.py    home page: search bar, Search Console snapshot, your sites' latest audits, and
+pages/0_Dashboard.py    home page: search bar, Search Console snapshot with a weekly chart, your sites' latest audits, and
                         Download this dashboard (PDF snapshot or Excel workbook)
 pages/1–8_*.py          one file per tool
 pages/9_Settings.py     your connections and keys; Users tab for admins
-pages/10–17_*.py        Page Copywriter, Clients, Core Web Vitals, Change Tracker, Client Report, Rank Tracker,
-                        What to Fix First, Backlinks
+pages/10–16_*.py        Page Copywriter, Clients, Core Web Vitals, Change Tracker, Client Report, Rank Tracker,
+                        What to Fix First
 accounts.py             Google sign-in, approved users, encrypted per-user keys
 page_builder.py         Page Copywriter: reads a brand from its website and renders the designed page
 clients.py              client workspaces and the sidebar client picker
@@ -144,7 +143,6 @@ ai_check.py             runs AI Visibility prompts on Claude with web search
 ai_platforms.py         runs them on ChatGPT, Perplexity, Gemini and Google AI Overviews (SerpApi)
 rank_tracker.py         tracked keywords and their daily positions from Search Console
 action_plan.py          What to Fix First: gathers the data and asks Claude for a structured plan
-backlinks.py            DataForSEO backlink summary, referring domains, anchors and link gap
 dashboard_export.py     the dashboard's PDF and Excel downloads
 scheduled_audits.py     the weekly audit job (run by .github/workflows/scheduled-audits.yml)
 gsc.py                  shared Google Search Console connection and queries

@@ -257,6 +257,25 @@ def last_days(days: int) -> tuple[date, date]:
     return end - timedelta(days=days - 1), end
 
 
+def weekly(site: str, weeks: int = 16) -> pd.DataFrame:
+    """Clicks, impressions, CTR and position per full week (Monday to Sunday), oldest first.
+
+    Only complete weeks are included, so the latest bar isn't misleadingly low while Search Console catches up."""
+    _, last = last_days(1)
+    end = last - timedelta(days=(last.weekday() + 1) % 7)  # the most recent Sunday with data
+    start = end - timedelta(days=weeks * 7 - 1)            # a Monday
+    df = query(site, start, end, ["date"])
+    cols = ["week", "clicks", "impressions", "ctr", "position"]
+    if df.empty:
+        return pd.DataFrame(columns=cols)
+    df["week"] = pd.to_datetime(df["key"]).dt.to_period("W-SUN").dt.start_time
+    df["pos_x_imp"] = df["position"] * df["impressions"]
+    w = df.groupby("week", as_index=False)[["clicks", "impressions", "pos_x_imp"]].sum()
+    w["ctr"] = (w["clicks"] / w["impressions"]).where(w["impressions"] > 0, 0.0)
+    w["position"] = (w["pos_x_imp"] / w["impressions"]).where(w["impressions"] > 0)
+    return w[cols]
+
+
 def totals(site: str, days: int = 28) -> dict:
     """Clicks, impressions, CTR and position for the last `days`, plus the same for the period before."""
     start, end = last_days(days)

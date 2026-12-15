@@ -69,13 +69,31 @@ if site:
                     {"label": "Impressions", "value": f"{cur['impressions']:,.0f}", "note": n2, "tone": t2},
                     {"label": "Average CTR", "value": f"{cur['ctr']:.2%}", "note": n3, "tone": t3},
                     {"label": "Average position", "value": f"{cur['position']:.1f}", "note": n4, "tone": t4}])
-        daily = cur["daily"]
-        if not daily.empty and daily["clicks"].sum() == 0:
-            st.caption("No clicks in this period yet, so there's no daily clicks chart to show.")
-        elif not daily.empty:
+        try:
+            weeks = gsc.weekly(site, 16)
+        except Exception:
+            weeks = None
+        if weeks is not None and not weeks.empty:
             with ui.card():
-                st.html('<div class="tk-kpi-label">Daily clicks</div>')
-                st.line_chart(daily, x="date", y="clicks", color=ui.ORANGE, height=220, x_label="", y_label="")
+                a, b = st.columns([3, 1], vertical_alignment="center")
+                a.html('<div class="tk-kpi-label">Weekly search performance &middot; last 16 full weeks</div>')
+                metric = b.selectbox("Show", ["Clicks", "Impressions"], label_visibility="collapsed",
+                                     key="dash_week_metric")
+                col = metric.lower()
+                if weeks[col].sum() == 0:
+                    st.caption(f"No {col} in the last 16 weeks yet.")
+                else:
+                    import altair as alt
+                    chart = alt.Chart(weeks).mark_bar(color=ui.ORANGE, cornerRadiusTopLeft=3,
+                                                      cornerRadiusTopRight=3).encode(
+                        x=alt.X("week:T", title=None, timeUnit="yearmonthdate",
+                                axis=alt.Axis(format="%b %d", labelAngle=0, tickCount=8)),
+                        y=alt.Y(f"{col}:Q", title=None, axis=alt.Axis(format="~s", tickMinStep=1)),
+                        tooltip=[alt.Tooltip("week:T", title="Week of", format="%b %d, %Y"),
+                                 alt.Tooltip("clicks:Q", format=","), alt.Tooltip("impressions:Q", format=","),
+                                 alt.Tooltip("ctr:Q", title="CTR", format=".2%"),
+                                 alt.Tooltip("position:Q", format=".1f")])
+                    st.altair_chart(chart.properties(height=230), width="stretch")
         st.page_link("pages/4_Search_Console.py", label="Open Search Console for quick wins",
                      icon=":material/arrow_forward:")
 else:

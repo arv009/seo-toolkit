@@ -141,7 +141,7 @@ def test_key(url: str, how: str, key: str) -> bool:
 
 with tab_data:
     import ai_platforms
-    st.caption("Optional keys for the AI Visibility and Backlinks pages. Each is billed to your own account with "
+    st.caption("Optional keys for the AI Visibility page. Each is billed to your own account with "
                "that service, and saved encrypted to your account.")
     for title, setting, help_text, test, model_setting, where in SERVICES:
         with ui.card():
@@ -170,28 +170,6 @@ with tab_data:
                 if m.strip() and m.strip() != (_secret(model_setting) or ai_platforms.DEFAULT_MODELS[platform]):
                     accounts.save_setting(model_setting, m.strip())
                     st.toast("Model saved.")
-    with ui.card():
-        st.html(f'<div class="tk-row-title">DataForSEO &nbsp;{saved_badge("DATAFORSEO_PASSWORD")}</div>'
-                '<div class="tk-row-detail">Backlinks: competitor backlink profiles, referring domains, anchors and '
-                "link gaps. Pay as you go (about US$0.02-0.05 per lookup). Get API login and password: "
-                "app.dataforseo.com → API Access.</div>")
-        a, b, c = st.columns([2, 2, 1], vertical_alignment="bottom")
-        login = a.text_input("API login (email)", value=_secret("DATAFORSEO_LOGIN"), key="dfs_login")
-        pwd = b.text_input("API password", type="password", key="dfs_pwd",
-                           placeholder="saved" if _secret("DATAFORSEO_PASSWORD") else "")
-        if c.button("Save", key="dfs_save", type="primary", width="stretch"):
-            import requests
-            try:
-                ok = requests.get("https://api.dataforseo.com/v3/appendix/user_data", auth=(login.strip(), pwd.strip()),
-                                  timeout=20).status_code == 200
-            except Exception:
-                ok = False
-            if not ok:
-                st.error("DataForSEO didn't accept that login and password.")
-            else:
-                accounts.save_setting("DATAFORSEO_LOGIN", login.strip())
-                accounts.save_setting("DATAFORSEO_PASSWORD", pwd.strip())
-                st.success("Saved and tested.")
 
 # ---------------------------------------------------------------- account
 with tab_me:

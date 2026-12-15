@@ -313,8 +313,6 @@ TOOLS = [
      "Generate ready-to-paste JSON-LD structured data for articles, products, businesses and more."),
     ("pages/7_AI_Visibility.py", "AI Visibility", "smart_toy", "AI search", "ai-visibility",
      "How often ChatGPT, Claude, Gemini, Perplexity and Google AI Overviews mention your brand vs competitors."),
-    ("pages/17_Backlinks.py", "Backlinks", "link", "Site analysis", "backlinks",
-     "Compare competitors' backlinks and find sites that link to them but not to you."),
     ("pages/14_Client_Report.py", "Client Report", "picture_as_pdf", "Clients & reports", "client-report",
      "A branded PDF with search performance, quick wins, audit progress, Core Web Vitals and AI visibility."),
     ("pages/11_Clients.py", "Clients", "groups", "Clients & reports", "clients",
