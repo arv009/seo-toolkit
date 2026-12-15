@@ -29,11 +29,11 @@ h1, h2, h3, h4, h5, h6, p, li, label, td, th {{
 button p, .stPageLink p {{ white-space: nowrap; }}
 
 /* Home hero: one card holding the headline and the search bar */
-.st-key-hero {{ background: #fff; border: 1px solid {LINE}; border-radius: 16px; padding: 34px 36px 22px;
+.st-key-hero, .st-key-signin {{ background: #fff; border: 1px solid {LINE}; border-radius: 16px; padding: 34px 36px 22px;
   box-shadow: 0 1px 3px rgba(16,24,40,.05); margin-bottom: 18px;
   background-image: radial-gradient(circle at 100% 0%, {ORANGE_SOFT} 0, rgba(255,255,255,0) 45%); }}
-.st-key-hero h1 {{ font-size: 2.1rem; font-weight: 800; margin: 0 0 6px; color: {INK}; padding: 0; }}
-.st-key-hero p.tk-hero-sub {{ color: {MUTED}; margin: 0 0 14px; font-size: 1.02rem; }}
+.st-key-hero h1, .st-key-signin h1 {{ font-size: 2.1rem; font-weight: 800; margin: 0 0 6px; color: {INK}; padding: 0; }}
+.st-key-hero p.tk-hero-sub, .st-key-signin p.tk-hero-sub {{ color: {MUTED}; margin: 0 0 14px; font-size: 1.02rem; }}
 .st-key-hero div[data-testid="stForm"] {{ border: none !important; box-shadow: none; padding: 0; background: transparent; }}
 .st-key-hero .stTextInput input {{ min-height: 50px; font-size: 1.02rem; }}
 .st-key-hero .stFormSubmitButton > button {{ min-height: 50px; }}

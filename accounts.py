@@ -168,8 +168,14 @@ def _stop():
 
 
 def _screen(title: str, text: str):
-    _, mid, _ = st.columns([1, 2, 1])
-    with mid, st.container(key="hero"):
+    # Card centred on screen: 50% wide on desktop/tablet, 80% (10% margin each side) on phones.
+    st.html("""<style>
+    .st-key-signin { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+                     width: 50vw; max-height: 90vh; overflow-y: auto; z-index: 100; }
+    @media (max-width: 640px) { .st-key-signin { width: 80vw; padding: 26px 22px 18px !important; }
+                                .st-key-signin h1 { font-size: 1.6rem !important; } }
+    </style>""")
+    with st.container(key="signin"):
         st.image(str(HERE / "assets" / "logo.svg"), width=190)
         st.html(f"<h1>{title}</h1><p class='tk-hero-sub'>{text}</p>")
         return st.container()
