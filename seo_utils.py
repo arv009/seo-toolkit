@@ -306,13 +306,72 @@ DATA_DIR = Path(__file__).resolve().parent / "data"
 _HISTORY_TABLE = "history"
 
 
-def _secret(name: str) -> str:
+SECRETS_FILE = Path(__file__).resolve().parent / ".streamlit" / "secrets.toml"
+
+
+def _secret(name: str):
+    """A setting: entered on the Settings page (this session) > app secrets > environment variable."""
     try:
         import streamlit as st
+        override = st.session_state.get("settings", {}).get(name)
+        if override:
+            return override
         value = st.secrets.get(name, "")
     except Exception:
         value = ""
     return value or os.environ.get(name, "")
+
+
+def secret_source(name: str) -> str:
+    """'settings', 'secrets', 'env' or '' - where a setting currently comes from."""
+    try:
+        import streamlit as st
+        if st.session_state.get("settings", {}).get(name):
+            return "settings"
+        if st.secrets.get(name):
+            return "secrets"
+    except Exception:
+        pass
+    return "env" if os.environ.get(name) else ""
+
+
+def set_setting(name: str, value: str):
+    import streamlit as st
+    st.session_state.setdefault("settings", {})[name] = value
+
+
+def save_secrets_file(values: dict) -> Path:
+    """Merge `values` into .streamlit/secrets.toml (local use; Streamlit Cloud uses its Secrets box)."""
+    import tomllib
+    current = {}
+    if SECRETS_FILE.exists():
+        current = tomllib.loads(SECRETS_FILE.read_text())
+    current.update({k: v for k, v in values.items() if v})
+    SECRETS_FILE.parent.mkdir(exist_ok=True)
+    SECRETS_FILE.write_text(secrets_toml(current))
+    try:
+        import streamlit as st
+        st.secrets._secrets = None  # make Streamlit re-read the file
+    except Exception:
+        pass
+    return SECRETS_FILE
+
+
+def secrets_toml(values: dict) -> str:
+    lines = ["# Written by the SEO Toolkit Settings page. Never commit this file."]
+    for k, v in values.items():
+        if isinstance(v, dict):
+            v = json.dumps(v, indent=2)
+        v = str(v)
+        if "\n" in v or k == "GSC_SERVICE_ACCOUNT":
+            lines.append(f"{k} = '''\n{v.strip()}\n'''")   # literal string: keeps the JSON's backslashes
+        else:
+            lines.append(f"{k} = {json.dumps(v)}")
+    return "\n".join(lines) + "\n"
+
+
+def on_streamlit_cloud() -> bool:
+    return Path("/mount/src").exists()
 
 
 def _supabase() -> tuple[str, dict] | None:
@@ -332,7 +391,7 @@ def history_location(name: str) -> str:
 
 
 def load_history(name: str):
-    """All saved rows for `name` (e.g. "pagespeed_history.csv") as a DataFrame, oldest first."""
+    """All saved rows for `name` (e.g. "ai_visibility_history.csv") as a DataFrame, oldest first."""
     import pandas as pd
     sb = _supabase()
     if not sb:
@@ -376,3 +435,19 @@ def append_history(name: str, rows: list[dict]) -> str:
                           json=[{"dataset": name, "data": rec, "cols": cols} for rec in clean[i:i + 500]])
         r.raise_for_status()
     return history_location(name)
+
+
+# ---------------------------------------------------------------- search intent
+INTENT_RULES = [
+    ("Transactional", r"\b(buy|price|pricing|cost|cheap|deal|discount|coupon|order|hire|quote|for sale|near me|shop|subscription)\b"),
+    ("Commercial", r"\b(best|top|vs|versus|review|reviews|compare|comparison|alternative|alternatives|software|tool|tools|checker|generator|agency|service|services|package|packages|plans)\b"),
+    ("Navigational", r"\b(login|log in|sign in|account|website|official|app|download|contact)\b"),
+    ("Informational", r"\b(how|what|why|when|where|who|which|guide|tutorial|tips|ideas|examples|meaning|definition|learn|checklist|is|does|can)\b"),
+]
+
+
+def classify_intent(kw: str) -> str:
+    for intent, pattern in INTENT_RULES:
+        if re.search(pattern, kw.lower()):
+            return intent
+    return "Informational"

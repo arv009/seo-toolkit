@@ -472,7 +472,7 @@ def find_issues(res: CrawlResult) -> list[dict]:
     # ---- Performance
     add("Slow response (over 1 second)", "Performance", MEDIUM, html[html["response_ms"] > 1000],
         "The server took more than a second to return the HTML (time to first byte plus download).",
-        "Check hosting, caching and server-side code. Test the page on the PageSpeed page.",
+        "Check hosting, caching and server-side code. Test the page in Google PageSpeed Insights.",
         ["url", "response_ms", "size_kb"])
     add("Large HTML (over 1 MB)", "Performance", LOW, html[html["size_kb"] > 1024],
         "Very large HTML documents are slow to download and parse.",

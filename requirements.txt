@@ -7,3 +7,5 @@ numpy
 scikit-learn
 openpyxl
 google-auth
+anthropic>=2.0
+markdown

@@ -17,4 +17,6 @@ sections: dict[str, list] = {"": [st.Page("pages/0_Dashboard.py", title="Dashboa
 for file, title, icon, section, url, _ in ui.TOOLS:
     sections.setdefault(section, []).append(st.Page(file, title=title, icon=f":material/{icon}:", url_path=url))
 
+sections["Settings"] = [st.Page("pages/9_Settings.py", title="Settings", icon=":material/settings:",
+                                url_path="settings")]
 st.navigation(sections).run()

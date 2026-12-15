@@ -1,13 +1,12 @@
 import io
-import json
 import zipfile
-from datetime import date, timedelta
-from urllib.parse import quote
+from datetime import timedelta
 
 import numpy as np
 import pandas as pd
 import streamlit as st
 
+import gsc
 import ui
 
 ui.header("Search Console", "Find quick wins in your Google Search Console data: striking-distance keywords, "
@@ -16,7 +15,6 @@ ui.header("Search Console", "Find quick wins in your Google Search Console data:
 
 # Rough industry-average organic CTR by position, used to flag results that under-perform.
 EXPECTED_CTR = {1: 0.28, 2: 0.15, 3: 0.10, 4: 0.07, 5: 0.05, 6: 0.04, 7: 0.03, 8: 0.025, 9: 0.02, 10: 0.018}
-GSC_API = "https://searchconsole.googleapis.com/webmasters/v3"
 PCT = st.column_config.NumberColumn(format="percent")
 
 
@@ -123,26 +121,6 @@ def sample_query_page() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def api_query(session, site, start, end, dims: list[str], limit=25000) -> pd.DataFrame:
-    """Search Analytics query for one or more dimensions, paging through results."""
-    rows, start_row = [], 0
-    while True:
-        body = {"startDate": str(start), "endDate": str(end), "dimensions": dims,
-                "rowLimit": min(limit, 25000), "startRow": start_row}
-        r = session.post(f"{GSC_API}/sites/{quote(site, safe='')}/searchAnalytics/query", json=body, timeout=90)
-        if r.status_code != 200:
-            raise RuntimeError(f"{r.status_code}: {r.text[:300]}")
-        batch = r.json().get("rows", [])
-        rows.extend(batch)
-        start_row += len(batch)
-        if len(batch) < 25000 or start_row >= limit:
-            break
-    names = dims if len(dims) > 1 else ["key"]
-    return pd.DataFrame([{**dict(zip(names, x["keys"])), "clicks": x["clicks"], "impressions": x["impressions"],
-                          "ctr": x["ctr"], "position": x["position"]} for x in rows],
-                        columns=names + ["clicks", "impressions", "ctr", "position"])
-
-
 def likely_cause(pos: float) -> str:
     p = round(pos) if pd.notna(pos) else 99
     if p <= 5:
@@ -153,14 +131,15 @@ def likely_cause(pos: float) -> str:
 
 
 # ---------------------------------------------------------------- source picker
-source = st.radio("Data source", ["Upload GSC export", "Connect with service account", "Try sample data"],
-                  horizontal=True)
+LIVE, UPLOAD, SAMPLE = "Google Search Console (live)", "Upload GSC export", "Try sample data"
+source = st.radio("Data source", [LIVE, UPLOAD, SAMPLE], horizontal=True,
+                  index=0 if gsc.is_connected() else 1)
 if st.session_state.get("gsc_source") != source:   # switching source clears the old results
     for k in ("gsc", "gsc_extra"):
         st.session_state.pop(k, None)
     st.session_state["gsc_source"] = source
 
-if source == "Upload GSC export":
+if source == UPLOAD:
     st.markdown("In Search Console go to **Performance → Search results**, pick a date range "
                 "(use **Compare** to see gains and losses), then **Export → Download CSV**. "
                 "Upload the ZIP, or `Queries.csv` and/or `Pages.csv`.")
@@ -184,56 +163,42 @@ if source == "Upload GSC export":
         except Exception as e:
             st.error(f"Couldn't read that file: {e}")
 
-elif source == "Connect with service account":
-    with st.expander("How to set this up (one time)", expanded="gsc" not in st.session_state):
-        st.markdown(
-            "1. In **Google Cloud Console**, create a project and enable the **Google Search Console API**.\n"
-            "2. Create a **service account** and download its JSON key.\n"
-            "3. In **Search Console → Settings → Users and permissions**, add the service account's email "
-            "(`…@…iam.gserviceaccount.com`) as a user with *Restricted* access.\n"
-            "4. Upload the JSON key below. It stays in this browser session and isn't saved to disk.")
-    key_file = st.file_uploader("Service account JSON key", type=["json"])
-    if key_file:
-        try:
-            from google.auth.transport.requests import AuthorizedSession
-            from google.oauth2 import service_account
-        except ImportError:
-            st.error("Install the Google auth library first: `pip install google-auth`")
-            st.stop()
-        creds = service_account.Credentials.from_service_account_info(
-            json.load(key_file), scopes=["https://www.googleapis.com/auth/webmasters.readonly"])
-        session = AuthorizedSession(creds)
-        try:
-            sites = [s["siteUrl"] for s in session.get(f"{GSC_API}/sites", timeout=30).json().get("siteEntry", [])]
-        except Exception as e:
-            st.error(f"Couldn't list sites: {e}")
-            sites = []
-        if not sites:
-            st.warning("No properties found. Add the service account's email as a user in Search Console.")
-        else:
-            c1, c2, c3 = st.columns(3)
-            site = c1.selectbox("Property", sites)
-            dim = c2.selectbox("Group by", ["query", "page"])
-            days = c3.selectbox("Period", [7, 28, 90], index=1, format_func=lambda d: f"Last {d} days vs previous")
-            if st.button("Fetch data", type="primary"):
-                end = date.today() - timedelta(days=3)  # GSC data lags 2–3 days
-                start = end - timedelta(days=days - 1)
-                p_end, p_start = start - timedelta(days=1), start - timedelta(days=days)
-                with st.spinner("Querying Search Console (4 requests)…"):
-                    try:
-                        q_cur = api_query(session, site, start, end, ["query"])
-                        pg_cur = api_query(session, site, start, end, ["page"])
-                        prev = api_query(session, site, p_start, p_end, [dim])
-                        qp = api_query(session, site, start, end, ["query", "page"])
-                    except Exception as e:
-                        st.error(str(e))
-                        st.stop()
-                cur = q_cur if dim == "query" else pg_cur
-                prev = prev.rename(columns={c: f"prev_{c}" for c in prev.columns if c != "key"})
-                merged = cur.merge(prev, on="key", how="outer").fillna(
-                    {"clicks": 0, "impressions": 0, "prev_clicks": 0, "prev_impressions": 0})
-                st.session_state["gsc"] = (merged, f"{site} · {dim} · {start} → {end}")
-                st.session_state["gsc_extra"] = {"query": q_cur, "page": pg_cur, "qp": qp}
+elif source == LIVE:
+    if not gsc.is_connected():
+        gsc.not_connected_notice("live Search Console data")
+        st.stop()
+    try:
+        props = gsc.sites()
+    except Exception as e:
+        st.error(f"Couldn't list properties: {e}")
+        st.stop()
+    if not props:
+        st.warning("No properties found. Add the service account's email as a user in Search Console "
+                   "(see Settings).")
+        st.stop()
+    default = gsc.default_site()
+    c1, c2, c3 = st.columns(3)
+    site = c1.selectbox("Property", props, index=props.index(default) if default in props else 0)
+    dim = c2.selectbox("Group by", ["query", "page"])
+    days = c3.selectbox("Period", [7, 28, 90], index=1, format_func=lambda d: f"Last {d} days vs previous")
+    if st.button("Fetch data", type="primary"):
+        start, end = gsc.last_days(days)
+        p_end, p_start = start - timedelta(days=1), start - timedelta(days=days)
+        with st.spinner("Querying Search Console..."):
+            try:
+                q_cur = gsc.query(site, start, end, ["query"])
+                pg_cur = gsc.query(site, start, end, ["page"])
+                prev = gsc.query(site, p_start, p_end, [dim])
+                qp = gsc.query(site, start, end, ["query", "page"])
+            except Exception as e:
+                st.error(str(e))
+                st.stop()
+        cur = q_cur if dim == "query" else pg_cur
+        prev = prev.rename(columns={c: f"prev_{c}" for c in prev.columns if c != "key"})
+        merged = cur.merge(prev, on="key", how="outer").fillna(
+            {"clicks": 0, "impressions": 0, "prev_clicks": 0, "prev_impressions": 0})
+        st.session_state["gsc"] = (merged, f"{site} · {dim} · {start} → {end}")
+        st.session_state["gsc_extra"] = {"query": q_cur, "page": pg_cur, "qp": qp}
 else:
     qp_sample = sample_query_page()
     st.session_state["gsc"] = (sample_data(), "Sample data")
@@ -329,7 +294,7 @@ with tabs[2]:
     qp = extra.get("qp")
     if qp is None:
         st.info("This view needs query + page data together, which CSV exports don't include. "
-                "Use **Connect with service account** to see each page's zero-click queries.")
+                "Use **Google Search Console (live)** to see each page's zero-click queries.")
     else:
         zqp = qp[(qp["clicks"] == 0) & (qp["impressions"] >= zc_min)].copy()
         if zqp.empty:
@@ -353,7 +318,7 @@ with tabs[3]:
     if qp is None:
         st.warning("**Cannibalization needs the service-account connection.** CSV exports from Search Console list "
                    "queries and pages separately, so they can't show which pages rank for which query. "
-                   "Choose **Connect with service account** above.")
+                   "Choose **Google Search Console (live)** above.")
     else:
         a, b, c3 = st.columns(3)
         max_pos = a.slider("Pages ranking within top", 5, 50, 20, key="cn_pos")

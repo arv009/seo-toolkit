@@ -1,32 +1,90 @@
 import streamlit as st
 
+import gsc
 import ui
 from seo_utils import normalize_url
 
 with st.container(key="hero"):
     st.html('<div class="tk-eyebrow">SEO Toolkit</div>'
             "<h1>What would you like to analyze today?</h1>"
-            '<p class="tk-hero-sub">Enter a website or page URL to run a full site audit, check one page, '
-            "or test its speed.</p>")
+            '<p class="tk-hero-sub">Enter a website to audit, a page URL to check, or a keyword to find '
+            "content ideas.</p>")
     with st.form("hero_form", border=False):
-        c1, c2, c3, c4 = st.columns([4, 1.5, 1.5, 1.5], vertical_alignment="bottom")
-        url = c1.text_input("Website or page URL", placeholder="example.com", label_visibility="collapsed")
+        c1, c2, c3, c4 = st.columns([4, 1.5, 1.5, 1.6], vertical_alignment="bottom")
+        text = c1.text_input("Website, page URL or keyword", placeholder="example.com  or  seo audit checklist",
+                             label_visibility="collapsed")
         audit = c2.form_submit_button("Audit site", type="primary", width="stretch")
         page = c3.form_submit_button("Check page", width="stretch")
-        speed = c4.form_submit_button("Test speed", width="stretch")
+        ideas = c4.form_submit_button("Find keywords", width="stretch")
 
-if audit or page or speed:
-    target = normalize_url(url)
-    if not target:
-        st.warning("Enter a URL first.")
+if audit or page or ideas:
+    value = text.strip()
+    if not value:
+        st.warning("Enter a URL or keyword first.")
+    elif ideas:
+        st.session_state["autorun_keyword"] = value
+        st.switch_page("pages/3_Keyword_Ideas.py")
     else:
         # The tool page picks this up, fills in the URL and starts straight away.
-        st.session_state["autorun_url"] = target
-        dest = "pages/2_Site_Audit.py" if audit else "pages/1_On-Page_Checker.py" if page else \
-            "pages/3_PageSpeed_Monitor.py"
-        st.switch_page(dest)
+        st.session_state["autorun_url"] = normalize_url(value)
+        st.switch_page("pages/2_Site_Audit.py" if audit else "pages/1_On-Page_Checker.py")
 
-ui.section("All tools", "Everything you need for technical SEO, search performance, content and AI search.")
+# ---------------------------------------------------------------- Search Console snapshot
+site = None
+if gsc.is_connected():
+    try:
+        site = gsc.default_site()
+    except Exception:
+        site = None
+
+if site:
+    try:
+        with st.spinner("Loading Search Console..."):
+            t = gsc.totals(site, 28)
+    except Exception as e:
+        t = None
+        ui.section("Search Console")
+        st.warning(f"Couldn't load Search Console data: {e}")
+    if t:
+        cur, prev = t["cur"], t["prev"]
+        start, end = t["range"]
+        ui.section("Search Console", f"{site} · last 28 days ({start:%b %d} to {end:%b %d}) vs the 28 days before")
+
+        def change(key, pct=True, lower_better=False):
+            a, b = cur[key], prev[key]
+            if not b:
+                return "", "neutral"
+            diff = (a - b) / b * 100 if pct else a - b
+            better = diff < 0 if lower_better else diff > 0
+            tone = "good" if better else "bad" if diff else "neutral"
+            return (f"{diff:+.1f}%" if pct else f"{diff:+.1f}") + " vs previous", tone
+
+        n1, t1 = change("clicks")
+        n2, t2 = change("impressions")
+        n3, t3 = change("ctr")
+        n4, t4 = change("position", pct=False, lower_better=True)
+        ui.kpi_row([{"label": "Clicks", "value": f"{cur['clicks']:,.0f}", "note": n1, "tone": t1},
+                    {"label": "Impressions", "value": f"{cur['impressions']:,.0f}", "note": n2, "tone": t2},
+                    {"label": "Average CTR", "value": f"{cur['ctr']:.2%}", "note": n3, "tone": t3},
+                    {"label": "Average position", "value": f"{cur['position']:.1f}", "note": n4, "tone": t4}])
+        daily = cur["daily"]
+        if not daily.empty:
+            with ui.card():
+                st.html('<div class="tk-kpi-label">Daily clicks</div>')
+                st.line_chart(daily, x="date", y="clicks", color=ui.ORANGE, height=220, x_label="", y_label="")
+        st.page_link("pages/4_Search_Console.py", label="Open Search Console for quick wins",
+                     icon=":material/arrow_forward:")
+else:
+    ui.section("Search Console")
+    with ui.card():
+        a, b = st.columns([3, 1], vertical_alignment="center")
+        a.html('<div class="tk-row-title">Connect Google Search Console</div>'
+               '<div class="tk-row-detail">See clicks, impressions and positions here, and use your real search '
+               "data in Keyword Ideas and the AI SEO Writer.</div>")
+        b.page_link("pages/9_Settings.py", label="Connect", icon=":material/link:")
+
+# ---------------------------------------------------------------- tools
+ui.section("All tools", "Technical SEO, search performance, keywords, content and AI search.")
 cols = st.columns(3)
 for i, (file, title, icon, section, _, desc) in enumerate(ui.TOOLS):
     with cols[i % 3], ui.card():
@@ -34,11 +92,3 @@ for i, (file, title, icon, section, _, desc) in enumerate(ui.TOOLS):
         st.markdown(f"##### :material/{icon}: {title}")
         st.html(f'<div class="tk-row-detail" style="min-height:66px">{ui.esc(desc)}</div>')
         st.page_link(file, label="Open tool", icon=":material/arrow_forward:")
-
-ui.section("Tips")
-st.markdown(
-    "- **PageSpeed** needs a free Google API key: add `PAGESPEED_API_KEY` to your secrets.\n"
-    "- **Search Console** accepts a CSV/ZIP export, or a service-account connection for live data "
-    "(needed for the Cannibalization tab and the per-page zero-click view).\n"
-    "- **Crawling** sites you don't own: keep the page limit and parallel requests modest."
-)

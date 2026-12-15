@@ -9,17 +9,12 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 import ui
+from seo_utils import classify_intent
 
 ui.header("Keyword Clusterer", "Group keywords into topics so that one page targets one cluster. Tags search "
           "intent and maps each cluster to an existing URL, or flags it as a new page to create.",
           eyebrow="Keywords & content")
 
-INTENT_RULES = [
-    ("Transactional", r"\b(buy|price|pricing|cost|cheap|deal|discount|coupon|order|hire|quote|for sale|near me|shop|subscription)\b"),
-    ("Commercial", r"\b(best|top|vs|versus|review|reviews|compare|comparison|alternative|alternatives|software|tool|tools|checker|generator|agency|service|services|package|packages|plans)\b"),
-    ("Navigational", r"\b(login|log in|sign in|account|website|official|app|download|contact)\b"),
-    ("Informational", r"\b(how|what|why|when|where|who|which|guide|tutorial|tips|ideas|examples|meaning|definition|learn|checklist|is|does|can)\b"),
-]
 PAGE_TYPE = {"Transactional": "Product / service / pricing page", "Commercial": "Comparison or 'best of' page",
              "Navigational": "Brand / utility page", "Informational": "Blog post or guide"}
 
@@ -55,13 +50,6 @@ page speed test,6600
 how to improve page speed,480
 core web vitals,4400
 what are core web vitals,590"""
-
-
-def classify_intent(kw: str) -> str:
-    for intent, pattern in INTENT_RULES:
-        if re.search(pattern, kw.lower()):
-            return intent
-    return "Informational"
 
 
 def load_keywords(text: str, file) -> pd.DataFrame:
@@ -132,7 +120,7 @@ def map_to_urls(clusters: pd.DataFrame, kw: pd.DataFrame, urls: list[str], min_s
 left, right = st.columns([3, 2])
 with left:
     text = st.text_area("Paste keywords (one per line, or CSV with `keyword,volume`)", height=220,
-                        placeholder="seo audit\nseo audit checklist\nkeyword research tools")
+                        placeholder="seo audit\nseo audit checklist\nkeyword research tools", key="kw_text")
     file = st.file_uploader("…or upload a CSV (from Ahrefs, Semrush, Google Keyword Planner, GSC)", type=["csv"])
     if st.button("Load sample keywords"):
         st.session_state["kw_sample"] = True
