@@ -5,6 +5,7 @@ Each user connects their own Search Console, one of two ways:
      The app keeps the refresh token (encrypted, per user). Uses the same Google OAuth client as sign-in.
   2. A service-account JSON key (advanced, or local single-user use).
 """
+import logging
 import base64
 import json
 import time
@@ -27,6 +28,19 @@ LAG_DAYS = 3  # GSC data is 2-3 days behind
 
 
 # ---------------------------------------------------------------- Connect with Google (OAuth)
+log = logging.getLogger(__name__)
+
+
+def _google_error(r) -> str:
+    """A plain message for a failed Google API call; the full response goes to the server log."""
+    log.warning("Google API %s returned %s: %s", r.url, r.status_code, r.text[:500])
+    if r.status_code in (401, 403):
+        return ("Google refused access (%s). Check that the connected account can see this property in Search "
+                "Console, or connect again in Settings." % r.status_code)
+    if r.status_code == 429:
+        return "Google's Search Console limit was reached. Try again in a few minutes."
+    return f"Search Console returned an error ({r.status_code}). Try again in a minute."
+
 def oauth_client() -> tuple[str, str]:
     c = accounts.auth_config()
     return (_secret("GOOGLE_CLIENT_ID") or c.get("client_id", ""),
@@ -84,7 +98,8 @@ def handle_callback() -> str | None:
     r = requests.post(TOKEN_URL, timeout=20, data={"code": code, "client_id": cid, "client_secret": secret,
                                                    "redirect_uri": redirect_uri(), "grant_type": "authorization_code"})
     if r.status_code != 200:
-        return f"error:Google returned {r.status_code}: {r.text[:200]}"
+        log.warning("Google token exchange returned %s: %s", r.status_code, r.text[:500])
+        return f"error:Google didn't accept the connection ({r.status_code}). Try Connect again."
     tok = r.json()
     if "refresh_token" not in tok:
         return "error:Google didn't return a long-lived token. Click Connect Search Console again."
@@ -180,7 +195,7 @@ def _session(creds_json: str):
 def _sites(creds_json: str) -> list[str]:
     r = _session(creds_json).get(f"{API}/sites", timeout=30)
     if r.status_code != 200:
-        raise RuntimeError(f"Google returned {r.status_code}: {r.text[:300]}")
+        raise RuntimeError(_google_error(r))
     return sorted(s["siteUrl"] for s in r.json().get("siteEntry", []))
 
 
@@ -190,8 +205,10 @@ def sites() -> list[str]:
 
 
 def default_site() -> str | None:
-    """The default property from Settings (GSC_DEFAULT_SITE), else the first one available."""
-    chosen = _secret("GSC_DEFAULT_SITE")
+    """The selected client's property, else the default from Settings, else the first one available."""
+    import clients  # imported here: clients imports accounts, which this module also uses
+    client = clients.active()
+    chosen = (client or {}).get("gsc_property") or _secret("GSC_DEFAULT_SITE")
     try:
         available = sites()
     except Exception:
@@ -213,7 +230,7 @@ def _query(creds_json: str, site: str, start: str, end: str, dims: tuple, filter
         body.update(rowLimit=min(limit - start_row, 25000), startRow=start_row)
         r = session.post(f"{API}/sites/{quote(site, safe='')}/searchAnalytics/query", json=body, timeout=90)
         if r.status_code != 200:
-            raise RuntimeError(f"Google returned {r.status_code}: {r.text[:300]}")
+            raise RuntimeError(_google_error(r))
         batch = r.json().get("rows", [])
         rows.extend(batch)
         start_row += len(batch)

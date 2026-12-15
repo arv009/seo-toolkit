@@ -140,6 +140,7 @@ def analyze_html(html: str, url: str) -> dict:
     html_tag = soup.find("html")
     lang = (html_tag.get("lang") or "").strip() if html_tag else ""
 
+    script_count = len(soup.find_all("script"))
     # Visible text (scripts/styles removed). Done last because it modifies the parsed tree.
     word_count, text = 0, ""
     if soup.body:
@@ -170,6 +171,7 @@ def analyze_html(html: str, url: str) -> dict:
         "images_total": len(images),
         "images_missing_alt": missing_alt,
         "word_count": word_count,
+        "script_count": script_count,
         "internal_links": internal,
         "external_links": external,
         "og_title": _meta(soup, property="og:title"),
@@ -215,11 +217,12 @@ def run_checks(data: dict, final_url: str, status_code: int) -> list[dict]:
     n = len(d)
     if not d:
         add("Meta description", FAIL, "Missing",
-            "Write a 70–160 character summary that sells the click.")
-    elif 70 <= n <= 160:
+            "Write a 120–160 character summary that sells the click.")
+    elif 120 <= n <= 160:
         add("Meta description", PASS, f"{n} characters")
     else:
-        add("Meta description", WARN, f"{n} characters", "Aim for 70–160 characters.")
+        add("Meta description", WARN, f"{n} characters", "Aim for 120–160 characters: long enough to sell the click, "
+            "short enough not to be cut off.")
 
     # H1
     h1 = data["h1"]
@@ -238,7 +241,14 @@ def run_checks(data: dict, final_url: str, status_code: int) -> list[dict]:
     # Content length
     wc = data["word_count"]
     add("Content length", PASS if wc >= 300 else WARN, f"{wc:,} words",
-        "" if wc >= 300 else "Thin content: most ranking pages have 300+ words of useful text.")
+        "" if wc >= 300 else "This page has little text. Word count isn't a ranking factor, but check that the page "
+        "fully answers the search it targets.")
+
+    # JavaScript-built pages: almost no text in the HTML but plenty of scripts
+    if wc < 60 and data.get("script_count", 0) >= 3:
+        add("Content in the HTML", WARN, f"Only {wc} words in the HTML, {data['script_count']} scripts",
+            "The text is probably added by JavaScript, so this check (and Google's first look) sees an almost "
+            "empty page. Results here may be incomplete; make sure the main content is in the server-rendered HTML.")
 
     # Images
     total, missing = data["images_total"], len(data["images_missing_alt"])
@@ -309,7 +319,10 @@ _HISTORY_TABLE = "history"
 # Keys that belong to each user. With sign-in on, these come only from the user's own saved settings,
 # never from the app secrets, so nobody uses the owner's keys by accident.
 USER_KEYS = {"ANTHROPIC_API_KEY", "GSC_SERVICE_ACCOUNT", "GSC_DEFAULT_SITE", "GSC_REFRESH_TOKEN", "GSC_ACCOUNT",
-             "BRAND_PROFILE"}
+             "BRAND_PROFILE", "CLIENTS", "ACTIVE_CLIENT", "REPORT_BRAND"}
+# Settings that aren't secret: in local single-user mode these are also kept in data/local_settings.json so
+# clients and branding survive a restart. API keys and tokens never are.
+LOCAL_PERSISTED = {"BRAND_PROFILE", "CLIENTS", "ACTIVE_CLIENT", "REPORT_BRAND", "GSC_DEFAULT_SITE"}
 
 
 def _secret(name: str):
@@ -356,21 +369,22 @@ def history_location(name: str) -> str:
     return "Supabase (history table)" if _supabase() else str(DATA_DIR / name)
 
 
-def load_history(name: str):
+def load_history(name: str, owner: str | None = None):
     """All saved rows for `name` (e.g. "ai_visibility_history.csv") as a DataFrame, oldest first."""
     import pandas as pd
+    owner = owner or current_owner()
     sb = _supabase()
     if not sb:
         path = DATA_DIR / name
         df = pd.read_csv(path) if path.exists() else pd.DataFrame()
         if "owner" in df:
-            df = df[df["owner"].fillna("local") == current_owner()].drop(columns="owner")
+            df = df[df["owner"].fillna("local") == owner].drop(columns="owner")
         return df
     endpoint, headers = sb
     records, offset, page, order = [], 0, 1000, []
     while True:  # Supabase returns at most 1,000 rows per request, so page through them
         r = requests.get(endpoint, headers=headers, timeout=30,
-                         params={"select": "data,cols", "dataset": f"eq.{name}", "owner": f"eq.{current_owner()}",
+                         params={"select": "data,cols", "dataset": f"eq.{name}", "owner": f"eq.{owner}",
                                  "order": "id.asc",
                                  "limit": page, "offset": offset})
         r.raise_for_status()
@@ -386,15 +400,16 @@ def load_history(name: str):
     return df[[c for c in order if c in df] + [c for c in df if c not in order]]
 
 
-def append_history(name: str, rows: list[dict]) -> str:
+def append_history(name: str, rows: list[dict], owner: str | None = None) -> str:
     """Save rows for `name`; returns where they were saved."""
     import pandas as pd
+    owner = owner or current_owner()
     sb = _supabase()
     if not sb:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         path = DATA_DIR / name
         old = pd.read_csv(path) if path.exists() else pd.DataFrame()
-        new = pd.DataFrame(rows).assign(owner=current_owner())
+        new = pd.DataFrame(rows).assign(owner=owner)
         pd.concat([old, new], ignore_index=True).to_csv(path, index=False)
         return str(path)
     endpoint, headers = sb
@@ -404,10 +419,35 @@ def append_history(name: str, rows: list[dict]) -> str:
     cols = [str(c) for c in frame.columns]
     for i in range(0, len(clean), 500):
         r = requests.post(endpoint, headers={**headers, "Prefer": "return=minimal"}, timeout=30,
-                          json=[{"dataset": name, "owner": current_owner(), "data": rec, "cols": cols}
+                          json=[{"dataset": name, "owner": owner, "data": rec, "cols": cols}
                                 for rec in clean[i:i + 500]])
         r.raise_for_status()
     return history_location(name)
+
+
+def load_history_all_owners(name: str) -> list[dict]:
+    """Every user's rows for `name`, as {"owner", "data"} dicts, oldest first (for the weekly audit job)."""
+    sb = _supabase()
+    if not sb:
+        import pandas as pd
+        path = DATA_DIR / name
+        if not path.exists():
+            return []
+        df = pd.read_csv(path)
+        return [{"owner": r.pop("owner", "local") if isinstance(r.get("owner"), str) else "local", "data": r}
+                for r in df.to_dict("records")]
+    endpoint, headers = sb
+    out, offset = [], 0
+    while True:
+        r = requests.get(endpoint, headers=headers, timeout=30,
+                         params={"select": "owner,data", "dataset": f"eq.{name}", "order": "id.asc",
+                                 "limit": 1000, "offset": offset})
+        r.raise_for_status()
+        batch = r.json()
+        out.extend(batch)
+        if len(batch) < 1000:
+            return out
+        offset += 1000
 
 
 # ---------------------------------------------------------------- search intent

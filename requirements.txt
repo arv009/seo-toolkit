@@ -7,7 +7,8 @@ numpy
 scikit-learn
 openpyxl
 google-auth
-anthropic>=2.0
+anthropic>=2.5
 markdown
 Authlib>=1.3.2
 cryptography
+fpdf2>=2.7

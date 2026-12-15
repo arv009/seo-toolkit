@@ -99,7 +99,7 @@ def _fetch_page(url: str, depth: int, delay: float) -> tuple[dict, list[dict], l
             "h1": d["h1"][0] if d["h1"] else "", "h1_len": len(d["h1"][0]) if d["h1"] else 0,
             "h1_count": len(d["h1"]), "h1_all": " | ".join(d["h1"]),
             "h2": h2[0] if h2 else "", "h2_count": len(h2),
-            "word_count": d["word_count"], "text_hash": d["text_hash"],
+            "word_count": d["word_count"], "text_hash": d["text_hash"], "script_count": d.get("script_count", 0),
             "canonical": urldefrag(urljoin(r.url, d["canonical"]))[0] if d["canonical"] else "",
             "meta_robots": d["meta_robots"],
             "noindex": "noindex" in robots or "none" in robots.split(),
@@ -208,7 +208,7 @@ def crawl_site(start: str, max_pages: int = 100, workers: int = 5, delay: float 
     df["external"] = df["external"].fillna(False).astype(bool)
     links_df = pd.DataFrame(links, columns=["source", "target", "anchor", "nofollow", "internal"])
     # Inlinks: unique internal pages linking to each URL.
-    inl = links_df[links_df["internal"]].groupby("target")["source"].nunique()
+    inl = links_df[links_df["internal"].astype(bool)].groupby("target")["source"].nunique()
     df["inlinks"] = df["url"].map(inl).fillna(0).astype(int)
     return CrawlResult(df, links_df, sitemap_urls, sitemap_found, robots_found, len(queue), time.time() - t0)
 
@@ -325,7 +325,7 @@ def find_issues(res: CrawlResult) -> list[dict]:
     md = html["meta_description"]
     add("Missing meta description", "Meta Description", MEDIUM, html[md == ""],
         "Pages without a meta description; Google will pick random page text for the snippet.",
-        "Write a unique 70–160 character description that sells the click.", ["url", "title"])
+        "Write a unique 120–160 character description that sells the click.", ["url", "title"])
     add("Duplicate meta descriptions", "Meta Description", MEDIUM,
         html[md.ne("") & html.duplicated("meta_description", keep=False)].sort_values("meta_description"),
         "Several pages share the same meta description.", "Write a unique description for each page.",
@@ -333,9 +333,9 @@ def find_issues(res: CrawlResult) -> list[dict]:
     add("Meta description over 160 characters", "Meta Description", LOW, html[html["meta_description_len"] > 160],
         "Long descriptions get truncated in search results.", "Trim to 160 characters or fewer.",
         ["url", "meta_description_len", "meta_description"])
-    add("Meta description below 70 characters", "Meta Description", LOW,
-        html[md.ne("") & (html["meta_description_len"] < 70)],
-        "Very short descriptions don't give searchers a reason to click.", "Expand to 70–160 characters.",
+    add("Meta description below 120 characters", "Meta Description", LOW,
+        html[md.ne("") & (html["meta_description_len"] < 120)],
+        "Very short descriptions don't give searchers a reason to click.", "Expand to 120–160 characters.",
         ["url", "meta_description_len", "meta_description"])
     if "meta_description_count" in html:
         add("Multiple meta descriptions", "Meta Description", MEDIUM, html[html["meta_description_count"] > 1],
@@ -358,9 +358,17 @@ def find_issues(res: CrawlResult) -> list[dict]:
         "Break the content into sections with H2s.", ["url", "word_count"])
 
     # ---- Content
-    add("Thin content (under 300 words)", "Content", LOW, indexable[indexable["word_count"] < 300],
-        "Indexable pages with little text. These rarely rank unless the page has another purpose.",
-        "Add useful content, merge with a related page, or noindex it.", ["url", "word_count", "title"])
+    add("Little text (under 300 words)", "Content", LOW, indexable[indexable["word_count"] < 300],
+        "Indexable pages with little text. Word count isn't a ranking factor, but short pages often don't fully "
+        "answer the search they target.",
+        "Check each page answers its search fully; add what's missing, merge it with a related page, or noindex it.", ["url", "word_count", "title"])
+    if "script_count" in html:
+        add("Content may need JavaScript", "Content", MEDIUM,
+            indexable[(indexable["word_count"] < 60) & (indexable["script_count"].fillna(0) >= 3)],
+            "Pages with almost no text in their HTML but several scripts: the content is probably added by "
+            "JavaScript. This crawler doesn't run JavaScript, so results for these pages may be incomplete.",
+            "Check the page in Google's URL Inspection tool (View crawled page). Serve the main content in the "
+            "HTML (server-side rendering or pre-rendering).", ["url", "word_count", "script_count"])
     dup_content = html[html["text_hash"].ne("") & html.duplicated("text_hash", keep=False)]
     add("Exact duplicate content", "Content", MEDIUM,
         dup_content.assign(duplicate_group=dup_content.groupby("text_hash").ngroup() + 1).sort_values("duplicate_group"),
@@ -486,7 +494,7 @@ def find_issues(res: CrawlResult) -> list[dict]:
         "Fix the syntax and validate it with Google's Rich Results Test.", ["url", "schema_types"])
     add("Missing Open Graph tags", "Social", LOW, indexable[~indexable["og_tags"]],
         "Pages without og:title/og:image, so shares on social media look plain.",
-        "Add Open Graph tags (see the Schema & Meta Generator page).", ["url"])
+        "Add Open Graph tags in your CMS or SEO plugin (most add them for you).", ["url"])
 
     return sorted(issues, key=lambda i: (PRIORITY_ORDER[i["priority"]], -i["urls"]))
 

@@ -1,3 +1,5 @@
+import re
+
 import pandas as pd
 import streamlit as st
 
@@ -155,7 +157,7 @@ if tab_admin:
             a, b = st.columns([4, 1], vertical_alignment="bottom")
             new = a.text_input("Email", placeholder="name@gmail.com")
             if b.form_submit_button("Add", type="primary", width="stretch"):
-                if "@" not in new:
+                if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[a-zA-Z]{2,}", new.strip()):
                     st.warning("Enter a valid email.")
                 else:
                     accounts.upsert_user(new.strip().lower(), status="approved",

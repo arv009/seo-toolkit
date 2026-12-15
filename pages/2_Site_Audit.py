@@ -4,8 +4,10 @@ import time
 import pandas as pd
 import streamlit as st
 
+import audits
+import clients
 import ui
-from seo_utils import normalize_url
+from seo_utils import _supabase, normalize_url
 from site_audit import PRIORITY_ORDER, crawl_site, find_issues, health_score
 
 ui.header("Site Audit", "Crawl a whole website and find everything holding it back: broken links, redirects, "
@@ -13,9 +15,80 @@ ui.header("Site Audit", "Crawl a whole website and find everything holding it ba
           "speed, structured data and sitemap problems.", eyebrow="Site analysis")
 
 auto_url = st.session_state.pop("autorun_url", "")
+
+
+def history_view(site: str, current: dict | None = None):
+    """Saved audits for a site: health over time, compare any two, and the weekly audit switch."""
+    saved = audits.load_audits(site)
+    dom = clients.domain(site)
+    sched = audits.my_schedules().get(dom)
+    with ui.card():
+        a, b, c = st.columns([2.2, 1, 1], vertical_alignment="bottom")
+        a.html(f'<div class="tk-row-title">Weekly audit for {ui.esc(dom)}</div><div class="tk-row-detail">'
+               + ("Runs every Monday and flags new issues on the dashboard."
+                  if _supabase() else "Needs Supabase (scheduled audits run on GitHub, not on this computer).")
+               + "</div>")
+        pages_n = b.selectbox("URLs", [100, 200, 500], index=[100, 200, 500].index(
+            int(sched["max_pages"])) if sched and int(sched["max_pages"]) in (100, 200, 500) else 1,
+            key=f"sched_n_{dom}", disabled=not _supabase())
+        on = c.toggle("Every week", value=bool(sched), key=f"sched_on_{dom}", disabled=not _supabase())
+        if _supabase() and (on != bool(sched) or (on and sched and int(sched["max_pages"]) != pages_n)):
+            audits.set_schedule(site, on, pages_n, clients.active_id())
+            st.toast("Weekly audit " + ("on." if on else "off."), icon=":material/event_repeat:")
+    if saved.empty:
+        st.info("No saved audits for this site yet. Every audit you run is saved here automatically, so you can "
+                "compare before and after your fixes.")
+        return
+    trend = saved.assign(date=saved["audit_date"].dt.tz_convert(None))
+    if len(saved) > 1:
+        ui.section("Site health over time")
+        st.line_chart(trend, x="date", y="health", color=ui.ORANGE, height=220, y_label="health", x_label="")
+    labels = {i: f"{r.audit_date:%b %d, %Y %H:%M} · health {r.health} · {r.urls_crawled} URLs"
+              + (" · weekly" if r.source == "scheduled" else "") for i, r in saved.iterrows()}
+    ui.section("Compare two audits", "What you fixed, and what's new, between any two saved audits.")
+    if len(saved) < 2:
+        st.caption("Run the audit again after making fixes to compare.")
+        return
+    c1, c2 = st.columns(2)
+    old_i = c1.selectbox("Before", list(labels)[:-1], index=len(labels) - 2, format_func=labels.get,
+                         key=f"cmp_old_{dom}")
+    new_i = c2.selectbox("After", [i for i in labels if i > old_i], index=len([i for i in labels if i > old_i]) - 1,
+                         format_func=labels.get, key=f"cmp_new_{dom}")
+    old, new = saved.loc[old_i], saved.loc[new_i]
+    diff = audits.compare(old, new)
+    fixed = int(diff["fixed_urls"].map(len).sum())
+    added = int(diff["new_urls"].map(len).sum())
+    ui.kpi_row([
+        {"label": "Site health", "value": f"{new.health}", "note": f"{int(new.health) - int(old.health):+d} points",
+         "tone": "good" if new.health > old.health else "bad" if new.health < old.health else "neutral"},
+        {"label": "Issues resolved", "value": int((diff["status"] == "Resolved").sum()), "tone": "good",
+         "note": "issue types gone"},
+        {"label": "URLs fixed", "value": f"{fixed:,}", "tone": "good", "note": "no longer flagged"},
+        {"label": "New problems", "value": f"{added:,}", "tone": "bad" if added else "neutral",
+         "note": f"{int((diff['status'] == 'New issue').sum())} new issue types"},
+    ])
+    st.dataframe(diff.drop(columns=["fixed_urls", "new_urls"]).assign(
+        fixed=diff["fixed_urls"].map(len), new=diff["new_urls"].map(len)),
+        hide_index=True, width="stretch", column_config={
+            "change": st.column_config.NumberColumn(format="%+d"),
+            "fixed": st.column_config.NumberColumn("URLs fixed"), "new": st.column_config.NumberColumn("New URLs")})
+    detail = diff[(diff["fixed_urls"].map(len) > 0) | (diff["new_urls"].map(len) > 0)]
+    if not detail.empty:
+        pick = st.selectbox("See the URLs for", detail["issue"].tolist(), key=f"cmp_issue_{dom}")
+        row = detail[detail["issue"] == pick].iloc[0]
+        a, b = st.columns(2)
+        a.markdown(f"**Fixed ({len(row.fixed_urls)})**")
+        a.dataframe(pd.DataFrame({"url": row.fixed_urls}), hide_index=True, width="stretch", height=220)
+        b.markdown(f"**New ({len(row.new_urls)})**")
+        b.dataframe(pd.DataFrame({"url": row.new_urls}), hide_index=True, width="stretch", height=220)
+    st.caption("Comparisons use up to 200 URLs per issue from each saved audit. Crawl the same number of URLs "
+               "each time for a fair comparison.")
+
 with st.form("crawl_form"):
     c0, cb = st.columns([5, 1.5], vertical_alignment="bottom")
-    start_in = c0.text_input("Website to audit", value=auto_url, placeholder="https://example.com")
+    start_in = c0.text_input("Website to audit", value=auto_url or st.session_state.get("history_site")
+                             or clients.active_site(),
+                             placeholder="https://example.com")
     go = cb.form_submit_button("Start audit", type="primary", width="stretch")
     with st.expander("Crawl settings"):
         c1, c2, c3 = st.columns(3)
@@ -40,9 +113,21 @@ if go:
                      check_external=check_external, check_images=check_images,
                      progress=lambda f, t: bar.progress(f, text=t))
     bar.empty()
-    st.session_state["audit"] = (res, find_issues(res), start)
+    st.session_state.pop("history_site", None)
+    issues_found = find_issues(res)
+    st.session_state["audit"] = (res, issues_found, start)
+    try:
+        audits.save_audit(audits.audit_record(res, issues_found, start, health_score(res, issues_found),
+                                              clients.active_id()))
+        st.toast("Audit saved to your history.", icon=":material/history:")
+    except Exception:
+        st.toast("This audit couldn't be saved to your history.", icon=":material/warning:")
 
 if "audit" not in st.session_state:
+    site_hint = st.session_state.get("history_site") or clients.active_site()
+    if site_hint:
+        ui.section(f"Saved audits for {clients.domain(site_hint)}")
+        history_view(site_hint)
     st.stop()
 
 res, issues, start = st.session_state["audit"]
@@ -82,8 +167,17 @@ with c_issues, ui.card(height=260):
                 for p, label, tone in [("High", "Errors", "bad"), ("Medium", "Warnings", "warn"),
                                        ("Low", "Notices", "info")]))
 
-tab_issues, tab_pages, tab_links, tab_overview, tab_export = st.tabs(
-    ["Issues", "All pages", "Links", "Overview", "Export"])
+js_pages = next((i["urls"] for i in issues if i["issue"] == "Content may need JavaScript"), 0)
+if len(html) and js_pages / len(html) > 0.3:
+    st.warning(f"{js_pages} of {len(html)} pages have almost no text in their HTML. This site probably builds "
+               "its content with JavaScript, which this crawler doesn't run, so content checks (word count, "
+               "headings, links) may be incomplete.", icon=":material/javascript:")
+
+tab_issues, tab_pages, tab_links, tab_overview, tab_history, tab_export = st.tabs(
+    ["Issues", "All pages", "Links", "Overview", "History & compare", "Export"])
+
+with tab_history:
+    history_view(start)
 
 # ---------------------------------------------------------------- issues
 with tab_issues:

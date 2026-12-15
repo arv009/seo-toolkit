@@ -7,10 +7,12 @@ Multi-user mode switches on when the [auth] section (Google sign-in) is in the S
 Without [auth], the app runs in single-user local mode: no sign-in, keys from the Settings page
 (this session) or from secrets.toml / environment variables.
 """
+import logging
 import base64
 import hashlib
 import hmac
 import html
+import json
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,7 +20,7 @@ from pathlib import Path
 import requests
 import streamlit as st
 
-from seo_utils import _secret, on_streamlit_cloud
+from seo_utils import LOCAL_PERSISTED, _secret, on_streamlit_cloud
 
 HERE = Path(__file__).resolve().parent
 LOCAL_EMAIL = "local"
@@ -26,6 +28,10 @@ SETTINGS_TTL = 60  # seconds before re-reading a user's settings (another tab ma
 
 
 # ---------------------------------------------------------------- configuration
+log = logging.getLogger(__name__)
+LOCAL_FILE = HERE / "data" / "local_settings.json"
+ACCESS_TTL = 60  # seconds before a user's approval is checked again (so blocks apply within a minute)
+
 def auth_config() -> dict:
     try:
         return dict(st.secrets.get("auth", {}))
@@ -69,7 +75,8 @@ def _db(table: str, method: str = "GET", params: dict | None = None, body=None, 
         headers["Prefer"] = prefer
     r = requests.request(method, f"{url}/rest/v1/{table}", headers=headers, params=params, json=body, timeout=20)
     if r.status_code >= 300:
-        raise RuntimeError(f"Supabase returned {r.status_code}: {r.text[:200]}")
+        log.warning("Supabase %s %s returned %s: %s", method, table, r.status_code, r.text[:500])
+        raise RuntimeError(f"The account database returned an error ({r.status_code}). Try again in a minute.")
     return r.json() if r.text else None
 
 
@@ -115,7 +122,13 @@ def sign(text: str) -> str:
 # ---------------------------------------------------------------- per-user settings
 def _load_settings(email: str) -> dict:
     if not multi_user():
-        return dict(st.session_state.get("user_settings", {}))
+        saved = {}
+        if LOCAL_FILE.exists():
+            try:
+                saved = json.loads(LOCAL_FILE.read_text())
+            except ValueError:
+                saved = {}
+        return {**saved, **st.session_state.get("user_settings", {})}
     rows = _db("user_settings", params={"email": f"eq.{email}", "select": "data"})
     if not rows:
         return {}
@@ -147,6 +160,10 @@ def save_setting(name: str, value: str | None):
     else:
         settings.pop(name, None)
     st.session_state["user_settings"] = settings
+    if not multi_user():
+        keep = {k: v for k, v in settings.items() if k in LOCAL_PERSISTED}
+        LOCAL_FILE.parent.mkdir(parents=True, exist_ok=True)
+        LOCAL_FILE.write_text(json.dumps(keep))
     if multi_user():
         f = _fernet()
         data = {k: f.encrypt(v.encode()).decode() for k, v in settings.items()}
@@ -242,7 +259,7 @@ def gate():
     name = st.user.get("name") or ""
     st.session_state["multi_user"] = True
     cached = st.session_state.get("_access")
-    if not (cached and cached[0] == email and time.time() - cached[2] < 300):
+    if not (cached and cached[0] == email and time.time() - cached[2] < ACCESS_TTL):
         try:
             if email in admin_emails():
                 upsert_user(email, status="approved", is_admin=True, name=name)
@@ -250,7 +267,9 @@ def gate():
             else:
                 user = get_user(email)
         except Exception as e:
-            _screen("Can't check your access", f"The account database isn't reachable: {e}")
+            log.warning("Access check failed for %s: %s", email, e)
+            _screen("Can't check your access", "The account database isn't reachable right now. Refresh in a "
+                    "minute; if it keeps happening, tell the admin.")
             _stop()
         st.session_state["_access"] = (email, user, time.time())
     user = st.session_state["_access"][1]

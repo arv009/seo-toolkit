@@ -5,6 +5,7 @@ from pathlib import Path
 import streamlit as st
 
 import accounts
+import clients
 import ui
 
 HERE = Path(__file__).resolve().parent
@@ -13,6 +14,7 @@ st.set_page_config(page_title="SEO Toolkit", page_icon=str(HERE / "assets" / "ic
 st.logo(str(HERE / "assets" / "logo.svg"), icon_image=str(HERE / "assets" / "icon.svg"), size="large")
 ui.inject_css()
 accounts.gate()  # sign-in and approval; stops here for anyone not allowed in
+clients.sidebar()
 if accounts.multi_user():
     with st.sidebar:
         st.caption(f"Signed in as {st.session_state['user_email']}")
@@ -25,4 +27,4 @@ for file, title, icon, section, url, _ in ui.TOOLS:
 
 sections["Settings"] = [st.Page("pages/9_Settings.py", title="Settings", icon=":material/settings:",
                                 url_path="settings")]
-st.navigation(sections).run()
+st.navigation(sections, expanded=True).run()

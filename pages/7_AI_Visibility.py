@@ -4,12 +4,13 @@ from datetime import date, datetime
 import pandas as pd
 import streamlit as st
 
+import ai_check
 import ui
-from seo_utils import append_history, history_location, load_history
+from seo_utils import _secret, append_history, history_location, load_history
 
-ui.header("AI Visibility", "Track how often AI assistants mention your brand compared with competitors. Run each "
-          "prompt in ChatGPT, Claude, Gemini and Perplexity, tick which brands the answer cited, then save the "
-          "audit to follow the trend over time.", eyebrow="AI search")
+ui.header("AI Visibility", "Track how often AI assistants mention your brand compared with competitors. Claude "
+          "can answer your prompts automatically (with web search); for ChatGPT, Gemini and Perplexity, run each "
+          "prompt and tick which brands the answer cited. Save each audit to follow the trend.", eyebrow="AI search")
 
 PLATFORMS = ["ChatGPT", "Claude", "Gemini", "Perplexity"]
 HISTORY_FILE = "ai_visibility_history.csv"
@@ -92,21 +93,88 @@ with tab_audit:
         st.stop()
 
     brands = [brand] + competitors
-    ui.section("2. Tick the brands each answer cited")
+    sig = hashlib.md5("|".join(brands + prompts + platforms).encode()).hexdigest()[:8]
+    auto_key = f"ai_auto_{sig}"
+
+    ui.section("2. Run on Claude automatically", "Optional. Claude answers each prompt the way it would for a "
+               "customer, searching the web, and the app ticks the brands it mentions.")
+    with ui.card():
+        if "Claude" not in platforms:
+            st.caption("Add Claude to the platforms above to use this.")
+        else:
+            a, b = st.columns([2.2, 1], vertical_alignment="bottom")
+            model = a.selectbox("Model", list(ai_check.MODELS), format_func=ai_check.MODELS.get)
+            run = b.button(f"Run {len(prompts)} prompt{'s' if len(prompts) > 1 else ''} on Claude", type="primary",
+                           icon=":material/play_arrow:", width="stretch")
+            st.caption("Uses your own Anthropic key from Settings. Each prompt makes up to 5 web searches "
+                       "($10 per 1,000 searches) plus tokens: roughly 1-5 US cents per prompt on Opus, much less on "
+                       "Haiku. Answers vary from run to run, so compare trends rather than single runs.")
+            if run:
+                key = _secret("ANTHROPIC_API_KEY")
+                if not key:
+                    st.error("Add your Anthropic API key on the Settings page first.")
+                else:
+                    import anthropic
+                    from concurrent.futures import ThreadPoolExecutor
+                    api = anthropic.Anthropic(api_key=key)
+
+                    def one(prompt):
+                        try:
+                            return prompt, ai_check.ask(api, model, prompt), None
+                        except anthropic.AuthenticationError:
+                            return prompt, None, "Your Anthropic key was rejected. Update it in Settings."
+                        except anthropic.RateLimitError:
+                            return prompt, None, "Anthropic rate limit reached. Try again in a minute."
+                        except anthropic.APIStatusError as e:
+                            return prompt, None, f"Anthropic API error ({e.status_code})."
+                        except anthropic.APIConnectionError:
+                            return prompt, None, "Couldn't reach the Anthropic API."
+
+                    bar = st.progress(0.0, text="Asking Claude...")
+                    results, errors = {}, {}
+                    with ThreadPoolExecutor(max_workers=3) as pool:
+                        for n, (prompt, res, err) in enumerate(pool.map(one, prompts), 1):
+                            bar.progress(n / len(prompts), text=f"Answered {n} of {len(prompts)}")
+                            if res and res["stop_reason"] != "refusal":
+                                results[prompt] = res
+                            else:
+                                errors[prompt] = err or "Claude declined to answer this prompt."
+                    bar.empty()
+                    st.session_state[auto_key] = {"model": model, "results": results, "errors": errors,
+                                                  "run": datetime.now().strftime("%H%M%S")}
+    auto = st.session_state.get(auto_key)
+    if auto:
+        for prompt, err in auto["errors"].items():
+            st.warning(f"{prompt}: {err}")
+        with st.expander(f"Claude's answers ({len(auto['results'])})"):
+            for prompt, res in auto["results"].items():
+                named = [b for b in brands if ai_check.mentions(b, res["text"], res["sources"])]
+                st.markdown(f"**{prompt}**  \nMentions: {', '.join(named) or 'none of your brands'}")
+                st.markdown(res["text"][:3000] + (" ..." if len(res["text"]) > 3000 else ""))
+                if res["sources"]:
+                    st.caption("Cited: " + " · ".join(res["sources"][:8]))
+                st.divider()
+
+    ui.section("3. Tick the brands each answer cited" if auto else "2. Tick the brands each answer cited")
     st.caption("One row per prompt and platform. Tick a brand if the AI's answer mentioned or recommended it.")
 
-    grid = pd.DataFrame([{"prompt": p, "platform": pl, **{b: False for b in brands}}
+    def preset(p, pl, b):
+        res = auto["results"].get(p) if auto and pl == "Claude" else None
+        return bool(res and ai_check.mentions(b, res["text"], res["sources"]))
+
+    grid = pd.DataFrame([{"prompt": p, "platform": pl, **{b: preset(p, pl, b) for b in brands}}
                          for p in prompts for pl in platforms])
-    # A new key whenever brands/prompts/platforms change, so the grid resets cleanly.
-    sig = hashlib.md5("|".join(brands + prompts + platforms).encode()).hexdigest()[:8]
+    if auto:
+        st.caption("Claude rows are filled in from the automatic run; check them and fix any the app got wrong.")
+    # A new key whenever brands/prompts/platforms change or Claude runs again, so the grid resets cleanly.
     edited = st.data_editor(
-        grid, key=f"grid_{sig}", hide_index=True, width="stretch", disabled=["prompt", "platform"],
+        grid, key=f"grid_{sig}_{auto['run'] if auto else 'manual'}", hide_index=True, width="stretch", disabled=["prompt", "platform"],
         height=min(38 + 35 * len(grid), 600),
         column_config={"prompt": st.column_config.TextColumn(width="medium"),
                        **{b: st.column_config.CheckboxColumn(b + (" (you)" if b == brand else "")) for b in brands}})
 
     # ---------- results
-    ui.section("3. Results")
+    ui.section("4. Results" if auto else "3. Results")
     long = edited.melt(id_vars=["prompt", "platform"], value_vars=brands, var_name="entity", value_name="cited")
     long["cited"] = long["cited"].astype(bool)
 
@@ -159,7 +227,9 @@ with tab_audit:
         audit_id = datetime.now().strftime("%Y%m%d-%H%M%S")
         role = {b: ("brand" if b == brand else "competitor") for b in brands}
         rows = [{"audit_id": audit_id, "audit_date": audit_date.isoformat(), "prompt": r.prompt,
-                 "platform": r.platform, "entity": r.entity, "role": role[r.entity], "cited": int(r.cited)}
+                 "platform": r.platform, "entity": r.entity, "role": role[r.entity], "cited": int(r.cited),
+                 "method": f"auto ({auto['model']})" if auto and r.platform == "Claude"
+                           and r.prompt in auto["results"] else "manual"}
                 for r in long.itertuples()]
         path = append_history(HISTORY_FILE, rows)
         st.session_state["ai_saved"] = f"Saved {len(prompts)} prompts × {len(platforms)} platforms to {path}."

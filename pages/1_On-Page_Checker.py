@@ -2,6 +2,8 @@ import pandas as pd
 import requests
 import streamlit as st
 
+import audits
+import clients
 import ui
 from seo_utils import analyze_html, fetch, normalize_url, run_checks, score
 
@@ -11,7 +13,8 @@ ui.header("On-Page Checker", "Score a single page on the on-page factors that ma
 auto_url = st.session_state.pop("autorun_url", "")
 with st.form("check_form"):
     c1, c2, c3 = st.columns([4, 3, 1.5], vertical_alignment="bottom")
-    url_in = c1.text_input("Page URL", value=auto_url, placeholder="https://example.com/blog/my-post")
+    url_in = c1.text_input("Page URL", value=auto_url or clients.active_site(),
+                           placeholder="https://example.com/blog/my-post")
     keyword = c2.text_input("Target keyword (optional)", placeholder="e.g. running shoes for flat feet")
     go = c3.form_submit_button("Check page", type="primary", width="stretch")
 go = go or bool(auto_url)
@@ -52,7 +55,13 @@ if go:
             "tip": f"Consider adding it to: {', '.join(missing)}" if missing else "",
         })
 
+    previous = audits.load_onpage(resp.url)
+    st.session_state["onpage_prev"] = previous.iloc[-1].to_dict() if not previous.empty else None
     st.session_state["onpage"] = (resp.url, resp.status_code, resp.history, data, checks)
+    try:
+        audits.save_onpage(resp.url, score(checks), checks, clients.active_id())
+    except Exception:
+        st.toast("This check couldn't be saved to your history.", icon=":material/warning:")
 
 if "onpage" in st.session_state:
     final_url, status_code, history, data, checks = st.session_state["onpage"]
@@ -74,6 +83,17 @@ if "onpage" in st.session_state:
                 {"label": "Words", "value": f"{data['word_count']:,}", "tone": "info",
                  "note": f"HTTP {status_code}"},
             ])
+    prev = st.session_state.get("onpage_prev")
+    if prev:
+        import json as _json
+        before = {c["check"]: c["status"] for c in _json.loads(prev["checks"])}
+        better = [c["check"] for c in checks if before.get(c["check"]) in ("fail", "warn") and c["status"] == "pass"]
+        worse = [c["check"] for c in checks if before.get(c["check"]) == "pass" and c["status"] != "pass"]
+        delta = total - int(prev["score"])
+        msg = (f"Last checked {prev['checked_at']:%b %d, %Y}: score {int(prev['score'])} → {total} ({delta:+d})."
+               + (f" Now passing: {', '.join(better)}." if better else "")
+               + (f" Newly failing: {', '.join(worse)}." if worse else ""))
+        (st.success if delta > 0 else st.warning if delta < 0 else st.info)(msg, icon=":material/history:")
     if history:
         chain = " → ".join([h.url for h in history] + [final_url])
         st.info(f"Redirected: {chain}")

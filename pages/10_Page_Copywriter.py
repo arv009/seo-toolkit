@@ -5,6 +5,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 import accounts
+import clients
 import page_builder as pb
 import ui
 from seo_utils import _secret, normalize_url
@@ -72,16 +73,23 @@ slug: short-lowercase-hyphenated."""
 # ---------------------------------------------------------------- brand profile
 def load_brand() -> dict:
     if "brand" not in st.session_state:
-        saved = _secret("BRAND_PROFILE")
-        try:
-            st.session_state["brand"] = json.loads(saved) if saved else {}
-        except json.JSONDecodeError:
-            st.session_state["brand"] = {}
+        client = clients.active()
+        if client:  # each client has its own brand; start a new one from the client's name and site
+            st.session_state["brand"] = dict(client.get("brand") or {"name": client["name"],
+                                                                     "website": client.get("site", "")})
+        else:
+            saved = _secret("BRAND_PROFILE")
+            try:
+                st.session_state["brand"] = json.loads(saved) if saved else {}
+            except json.JSONDecodeError:
+                st.session_state["brand"] = {}
     return st.session_state["brand"]
 
 
 brand = load_brand()
-ui.section("1. Your brand", "Read it from your website, then check and complete the details. Saved to your account.")
+ui.section("1. Your brand" if not clients.active() else f"1. Brand: {clients.active()['name']}",
+           "Read it from the website, then check and complete the details. "
+           + ("Saved to this client." if clients.active() else "Saved to your account."))
 with ui.card():
     c1, c2 = st.columns([4, 1.3], vertical_alignment="bottom")
     site_url = c1.text_input("Website", value=brand.get("website", ""), placeholder="example.com")
@@ -126,7 +134,11 @@ with ui.card():
                                        key="b_sample", height=120, label_visibility="collapsed")
     brand["website"] = normalize_url(site_url) if site_url.strip() else ""
     if st.button("Save brand profile", icon=":material/save:"):
-        accounts.save_setting("BRAND_PROFILE", json.dumps(brand))
+        client = clients.active()
+        if client:
+            clients.upsert({**client, "brand": dict(brand)})
+        else:
+            accounts.save_setting("BRAND_PROFILE", json.dumps(brand))
         st.toast("Brand profile saved.", icon=":material/check_circle:")
 
 # ---------------------------------------------------------------- page brief

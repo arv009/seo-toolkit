@@ -1,5 +1,7 @@
 import streamlit as st
 
+import audits
+import clients
 import gsc
 import ui
 from seo_utils import normalize_url
@@ -82,6 +84,34 @@ else:
                '<div class="tk-row-detail">See clicks, impressions and positions here, and use your real search '
                "data in Keyword Ideas and the AI SEO Writer.</div>")
         b.page_link("pages/9_Settings.py", label="Connect", icon=":material/link:")
+
+# ---------------------------------------------------------------- your sites (saved audits)
+saved = audits.load_audits(client=clients.active_id())
+if not saved.empty:
+    weekly = audits.my_schedules()
+    ui.section("Your sites", "Latest saved audit for each site"
+               + (f" of {clients.name_of(clients.active_id())}" if clients.active_id() else "")
+               + ". Weekly audits flag new problems here.")
+    latest = saved.groupby("domain").tail(1).sort_values("audit_date", ascending=False).head(9)
+    cols = st.columns(3)
+    for i, r in enumerate(latest.itertuples()):
+        prev = saved[(saved["domain"] == r.domain) & (saved["audit_date"] < r.audit_date)]
+        delta = int(r.health) - int(prev.iloc[-1].health) if not prev.empty else None
+        new_urls = getattr(r, "new_urls", None)
+        new_urls = int(new_urls) if new_urls is not None and new_urls == new_urls else None
+        flag = (ui.badge(f"{new_urls} new problems", "bad") if new_urls else
+                ui.badge("No new problems", "good") if new_urls == 0 else "")
+        with cols[i % 3], ui.card():
+            st.html(f'<div class="tk-row-title">{ui.esc(r.domain)} '
+                    + (ui.badge("Weekly", "info") if r.domain in weekly else "") + "</div>"
+                    f'<div class="tk-row-detail">{r.audit_date:%b %d, %Y}'
+                    + (" &middot; weekly audit" if r.source == "scheduled" else "") + "</div>"
+                    f'<div style="display:flex;align-items:baseline;gap:8px;margin:8px 0">'
+                    f'<b style="font-size:1.6rem">{int(r.health)}</b><span class="tk-row-detail">health'
+                    + (f" ({delta:+d})" if delta is not None else "") + f"</span></div>{flag}")
+            if st.button("Open audit history", key=f"hist_{r.domain}", icon=":material/history:", type="tertiary"):
+                st.session_state["history_site"] = r.site
+                st.switch_page("pages/2_Site_Audit.py")
 
 # ---------------------------------------------------------------- tools
 ui.section("All tools", "Technical SEO, search performance, keywords, content and AI search.")
