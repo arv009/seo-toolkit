@@ -28,7 +28,7 @@ def _issue_urls(issue: dict) -> list[str]:
 
 
 def audit_record(res, issues: list[dict], start: str, health: int, client: str | None = None,
-                 source: str = "manual") -> dict:
+                 source: str = "manual", ai_score: int | None = None) -> dict:
     """One saved row describing an audit: totals plus every issue with (up to 200 of) its URLs."""
     pages = res.pages
     internal = pages[~pages["external"]] if "external" in pages else pages
@@ -40,6 +40,7 @@ def audit_record(res, issues: list[dict], start: str, health: int, client: str |
         "site": start, "domain": domain(start), "client": client or "", "source": source,
         "urls_crawled": int(len(internal)), "html_pages": int(len(html)), "health": int(health),
         "errors": by_pri["High"], "warnings": by_pri["Medium"], "notices": by_pri["Low"],
+        "ai_score": ai_score,
         "issues": json.dumps([{"issue": i["issue"], "priority": i["priority"], "category": i["category"],
                                "count": int(i["urls"]), "urls": _issue_urls(i)[:MAX_URLS_PER_ISSUE]}
                               for i in issues]),

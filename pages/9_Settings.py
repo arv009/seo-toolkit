@@ -4,6 +4,7 @@ import pandas as pd
 import streamlit as st
 
 import accounts
+import analytics
 import gsc
 import ui
 from seo_utils import _secret
@@ -25,9 +26,60 @@ def saved_badge(name: str) -> str:
     return ui.badge("Connected", "good") if _secret(name) else ui.badge("Not connected", "neutral")
 
 
-tabs = ["Google Search Console", "Claude (AI writer)", "AI platforms & data", "Account"] + (
+tabs = ["Google Search Console", "Google Analytics", "Claude (AI writer)", "AI platforms & data", "Account"] + (
     ["Users"] if accounts.is_admin() and multi else [])
-tab_gsc, tab_ai, tab_data, tab_me, *tab_admin = st.tabs(tabs)
+tab_gsc, tab_ga, tab_ai, tab_data, tab_me, *tab_admin = st.tabs(tabs)
+
+# ---------------------------------------------------------------- Google Analytics
+with tab_ga:
+    with ui.card():
+        if analytics.is_connected():
+            st.html(ui.badge("Connected", "good") + f' &nbsp;<span class="tk-row-detail">as '
+                    f'<b>{ui.esc(analytics.connected_as())}</b></span>')
+            try:
+                ga_props = analytics.properties()
+            except Exception as e:
+                ga_props = None
+                st.error(str(e))
+            if ga_props:
+                ids = [p["id"] for p in ga_props]
+                names = {p["id"]: f'{p["name"]} · {p["account"]}' for p in ga_props}
+                current = analytics.default_property()
+                pick = st.selectbox("Default property", ids, index=ids.index(current) if current in ids else 0,
+                                    format_func=names.get, help="Used by the dashboard's website traffic section. "
+                                    "Each client can have its own property (Clients page).")
+                if pick != _secret("GA_PROPERTY"):
+                    accounts.save_setting("GA_PROPERTY", pick)
+                st.caption(f"{len(ids)} propert{'y' if len(ids) == 1 else 'ies'} available.")
+            elif ga_props == []:
+                st.warning("This Google account has no Google Analytics 4 properties. Connect with the account you "
+                           "use in Google Analytics, or ask the owner to add you as a Viewer.")
+            if st.button("Disconnect", icon=":material/link_off:", key="ga_disconnect"):
+                analytics.disconnect()
+                st.rerun()
+        else:
+            st.html(ui.badge("Not connected", "neutral"))
+            if analytics.oauth_available():
+                st.markdown("Connect Google Analytics 4 to see your website traffic on the dashboard: visitors, "
+                            "bounce rate, traffic sources (including AI search), top pages, countries and devices. "
+                            "The app can only read your data.")
+                st.link_button("Connect Google Analytics", analytics.connect_url(), type="primary",
+                               icon=":material/link:")
+                st.caption("Google opens in a new tab. Pick your account and click Allow (tick the Google Analytics "
+                           "box if asked). If Google warns that the app isn't verified, click Advanced, then Go to "
+                           "the app.")
+            else:
+                st.markdown("The **Connect Google Analytics** button appears once Google sign-in is set up "
+                            "(see the README).")
+    with st.expander("Setting this up for the first time (app owner)"):
+        st.markdown(
+            "In the Google Cloud project that has this app's OAuth client:\n"
+            "1. **APIs & Services → Library**: turn on **Google Analytics Data API** and **Google Analytics "
+            "Admin API**.\n"
+            "2. **OAuth consent screen → Data access → Add or remove scopes**: add "
+            "`.../auth/analytics.readonly`, then save.\n"
+            "3. If the app is in testing mode, each user must be listed under **Test users**.\n\n"
+            "Search Console stays connected separately: connecting Google Analytics doesn't change it.")
 
 # ---------------------------------------------------------------- Search Console
 with tab_gsc:

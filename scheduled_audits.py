@@ -10,6 +10,7 @@ import time
 
 import requests
 
+from audit_overview import ai_discoverability
 from audits import SCHEDULES, audit_record, latest_schedules, load_audits, new_issue_summary, save_audit
 from seo_utils import _secret, _supabase, load_history_all_owners
 from site_audit import crawl_site, find_issues, health_score
@@ -49,7 +50,12 @@ def main() -> int:
             res = crawl_site(site, max_pages=min(int(s.get("max_pages") or 200), MAX_PAGES), workers=WORKERS,
                              delay=DELAY)
             issues = find_issues(res)
-            rec = audit_record(res, issues, site, health_score(res, issues), s.get("client") or None, "scheduled")
+            try:
+                ai = ai_discoverability(res, site)["score"]
+            except Exception:
+                ai = None
+            rec = audit_record(res, issues, site, health_score(res, issues), s.get("client") or None, "scheduled",
+                               ai_score=ai)
             before = load_audits(site, owner=owner)
             if not before.empty:
                 diff = new_issue_summary(before.iloc[-1], rec)

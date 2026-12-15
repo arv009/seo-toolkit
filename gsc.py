@@ -80,6 +80,16 @@ def _decode_jwt_email(id_token: str) -> str:
 def handle_callback() -> str | None:
     """If Google just sent the user back with a code, finish connecting. Returns a message or None."""
     qp = st.query_params
+    if str(qp.get("state", "")).startswith("ga."):  # a Google Analytics connection (analytics.py)
+        import analytics
+        if "error" in qp:
+            st.query_params.clear()
+            return "error:Google didn't connect Google Analytics (" + qp.get("error", "") + ")."
+        if "code" not in qp:
+            return None
+        code, state = qp["code"], qp["state"]
+        st.query_params.clear()
+        return analytics.handle_callback(code, state)
     if "error" in qp and "state" in qp:
         st.query_params.clear()
         return "error:Google didn't connect Search Console (" + qp.get("error", "") + ")."

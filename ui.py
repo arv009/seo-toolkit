@@ -264,6 +264,22 @@ def donut(segments: list[tuple[str, float, str]], center: str = "", center_label
             f'<div class="tk-legend" style="min-width:0;flex:1">{legend}</div></div>')
 
 
+def bar_rows(rows: list[dict], value_width: int = 52):
+    """Labelled horizontal bars: rows of {"label", "value" (text), "frac" (0-1), "tone"}."""
+    out = []
+    for r in rows:
+        color = TONES.get(r.get("tone", "accent"), r.get("tone", ORANGE))
+        w = max(0.0, min(1.0, float(r.get("frac") or 0))) * 100
+        out.append(
+            f'<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid {LINE}">'
+            f'<div style="flex:1 1 auto;min-width:0;font-size:.9rem;color:{INK};white-space:nowrap;overflow:hidden;'
+            f'text-overflow:ellipsis">{esc(r["label"])}</div>'
+            f'<div style="flex:0 0 {value_width}px;text-align:right;font-weight:700;color:{INK}">{esc(r["value"])}</div>'
+            f'<div style="flex:0 0 34%;background:{LINE};border-radius:4px;height:12px;overflow:hidden">'
+            f'<div style="width:{w:.1f}%;height:12px;background:{color};border-radius:4px"></div></div></div>')
+    st.html("".join(out))
+
+
 # ---------------------------------------------------------------- check list rows
 def check_rows(rows: list[dict]):
     """rows: [{"status": pass|warn|fail, "title", "detail", "tip"?}] as one card with a row per check."""
@@ -290,7 +306,7 @@ TOOLS = [
     ("pages/16_Action_Plan.py", "What to Fix First", "checklist", "Site analysis", "action-plan",
      "Claude turns your audit, Search Console and speed data into a short, prioritised to-do list."),
     ("pages/2_Site_Audit.py", "Site Audit", "travel_explore", "Site analysis", "site-audit",
-     "Crawl a whole website and get a prioritised list of on-page and technical SEO issues to fix."),
+     "Crawl a whole website: health and AI Discoverability scores, what's new since last time, and every issue to fix."),
     ("pages/1_On-Page_Checker.py", "On-Page Checker", "fact_check", "Site analysis", "on-page",
      "Score a single page on titles, meta tags, headings, content, images, canonicals and schema."),
     ("pages/12_Core_Web_Vitals.py", "Core Web Vitals", "speed", "Site analysis", "core-web-vitals",
@@ -298,7 +314,7 @@ TOOLS = [
     ("pages/4_Search_Console.py", "Search Console", "query_stats", "Search performance", "search-console",
      "Striking-distance keywords, low CTR, zero clicks, cannibalization, winners and losers."),
     ("pages/15_Rank_Tracker.py", "Rank Tracker", "trending_up", "Search performance", "rank-tracker",
-     "Daily Google positions for your keywords from Search Console. Free and unlimited."),
+     "Daily Google positions for your keywords, and every keyword each page ranks for. Free and unlimited."),
     ("pages/13_Change_Tracker.py", "Change Tracker", "published_with_changes", "Search performance", "change-tracker",
      "Log title, meta and content changes, then see clicks, CTR and position before and after."),
     ("pages/3_Keyword_Ideas.py", "Keyword Ideas", "manage_search", "Keywords & content", "keyword-ideas",

@@ -4,6 +4,7 @@ crawl_site() returns pages, links and sitemap data; find_issues() turns them int
 prioritised list of issues, each with the affected URLs and how to fix it.
 """
 
+import re
 import threading
 import time
 from collections import deque
@@ -24,6 +25,12 @@ GENERIC_ANCHORS = {"click here", "here", "read more", "learn more", "more", "thi
                    "click", "this page", "details", "more info"}
 
 _local = threading.local()
+# Last-updated date: schema.org dateModified, or the article:modified_time / og:updated_time meta tags.
+MODIFIED_RE = re.compile(
+    r'"dateModified"\s*:\s*"([^"]{8,40})"'
+    r'|<meta[^>]+(?:property|name)=["\'](?:article:modified_time|og:updated_time)["\'][^>]*content=["\']([^"\']{8,40})'
+    r'|<meta[^>]+content=["\']([^"\']{8,40})["\'][^>]*(?:property|name)=["\'](?:article:modified_time|og:updated_time)',
+    re.I)
 
 
 def _session() -> requests.Session:
@@ -43,6 +50,8 @@ class CrawlResult:
     robots_found: bool = False
     remaining: int = 0
     seconds: float = 0.0
+    robots_txt: str = ""      # raw robots.txt, used to check which AI crawlers are allowed
+    llms_txt: bool = False    # /llms.txt exists
 
 
 def _check_status(url: str) -> tuple:
@@ -113,6 +122,7 @@ def _fetch_page(url: str, depth: int, delay: float) -> tuple[dict, list[dict], l
             "images_long_alt": d["images_long_alt"],
             "mixed_content": len(d["mixed_content"]), "mixed_content_urls": " | ".join(d["mixed_content"][:5]),
             "internal_outlinks": len(d["internal_links"]), "external_outlinks": len(d["external_links"]),
+            "modified": next((g for m in MODIFIED_RE.finditer(r.text[:400_000]) for g in m.groups() if g), ""),
         })
         links = [{"source": r.url, **l} for l in d["link_details"]]
         images = d["image_srcs"]
@@ -152,10 +162,12 @@ def crawl_site(start: str, max_pages: int = 100, workers: int = 5, delay: float 
     progress = progress or (lambda f, t: None)
     start = normalize_url(start)
 
-    robots, robots_found = None, False
+    robots, robots_found, robots_txt = None, False, ""
+    base = f"{urlparse(start).scheme}://{urlparse(start).netloc}"
     try:
-        r = _session().get(f"{urlparse(start).scheme}://{urlparse(start).netloc}/robots.txt", timeout=10)
+        r = _session().get(f"{base}/robots.txt", timeout=10)
         robots_found = r.status_code == 200
+        robots_txt = r.text[:200_000] if robots_found else ""
         if robots_found and respect_robots:
             robots = RobotFileParser()
             robots.parse(r.text.splitlines())
@@ -201,6 +213,11 @@ def crawl_site(start: str, max_pages: int = 100, workers: int = 5, delay: float 
 
     progress(1.0, "Reading sitemap…")
     sitemap_urls, sitemap_found = _read_sitemaps(start, robots)
+    try:
+        lr = _session().get(f"{base}/llms.txt", timeout=10)
+        llms_txt = lr.status_code == 200 and "html" not in lr.headers.get("Content-Type", "")
+    except requests.RequestException:
+        llms_txt = False
 
     df = pd.DataFrame(pages)
     if "external" not in df:
@@ -210,7 +227,8 @@ def crawl_site(start: str, max_pages: int = 100, workers: int = 5, delay: float 
     # Inlinks: unique internal pages linking to each URL.
     inl = links_df[links_df["internal"].astype(bool)].groupby("target")["source"].nunique()
     df["inlinks"] = df["url"].map(inl).fillna(0).astype(int)
-    return CrawlResult(df, links_df, sitemap_urls, sitemap_found, robots_found, len(queue), time.time() - t0)
+    return CrawlResult(df, links_df, sitemap_urls, sitemap_found, robots_found, len(queue), time.time() - t0,
+                       robots_txt, llms_txt)
 
 
 # ---------------------------------------------------------------- issue rules

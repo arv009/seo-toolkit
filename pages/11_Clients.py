@@ -3,6 +3,7 @@ import json
 import streamlit as st
 
 import accounts
+import analytics
 import audits
 import clients
 import gsc
@@ -22,6 +23,12 @@ if gsc.is_connected():
         props = gsc.sites()
     except Exception:
         props = None
+ga_props = None
+if analytics.is_connected():
+    try:
+        ga_props = analytics.properties()
+    except Exception:
+        ga_props = None
 
 
 def client_form(c: dict | None, key: str):
@@ -40,8 +47,16 @@ def client_form(c: dict | None, key: str):
             prop = a.text_input("Search Console property (optional)", value=c.get("gsc_property", ""),
                                 placeholder="sc-domain:brightdental.com",
                                 help="Connect Search Console in Settings to pick from a list.")
-        contact = b.text_input("Contact name (optional)", value=c.get("contact", ""),
-                               help="Shown on the client report cover.")
+        if ga_props:
+            ga_ids = [""] + [p["id"] for p in ga_props]
+            ga_names = {p["id"]: f'{p["name"]} ({p["account"]})' for p in ga_props}
+            ga_prop = b.selectbox("Google Analytics property", ga_ids,
+                                  index=ga_ids.index(c.get("ga_property")) if c.get("ga_property") in ga_ids else 0,
+                                  format_func=lambda i: ga_names.get(i, "Pick a property (optional)"))
+        else:
+            ga_prop = c.get("ga_property", "")
+        contact = st.text_input("Contact name (optional)", value=c.get("contact", ""),
+                                help="Shown on the client report cover.")
         notes = st.text_area("Notes (optional)", value=c.get("notes", ""), height=70,
                              placeholder="Goals, target keywords, what's agreed this month...")
         brand_note = ("This client has a saved brand profile." if c.get("brand") else
@@ -53,6 +68,7 @@ def client_form(c: dict | None, key: str):
             st.warning("Enter the client's name and website.")
             return
         cid = clients.upsert({**c, "name": name.strip(), "site": site.strip(), "gsc_property": prop or "",
+                              "ga_property": ga_prop or "",
                               "contact": contact.strip(), "notes": notes.strip()})
         if not c:
             clients.set_active(cid)

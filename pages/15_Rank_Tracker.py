@@ -6,8 +6,8 @@ import gsc
 import rank_tracker as rt
 import ui
 
-ui.header("Rank Tracker", "Track your keywords' Google positions every day from your own Search Console data. Free "
-          "and unlimited: no credits, no daily limits.", eyebrow="Search performance")
+ui.header("Rank Tracker", "Track your keywords' Google positions every day, or see every keyword each of your pages "
+          "ranks for. From your own Search Console data: free and unlimited.", eyebrow="Search performance")
 
 if not gsc.is_connected():
     gsc.not_connected_notice("the Rank Tracker")
@@ -28,6 +28,99 @@ device = c2.selectbox("Device", ["All", "Mobile", "Desktop", "Tablet"])
 country = c3.text_input("Country (optional)", placeholder="phl, usa...",
                         help="Three-letter country code, as Search Console uses (e.g. phl, usa, gbr).")
 window = c4.selectbox("Compare", [7, 14, 28], format_func=lambda d: f"Last {d} days")
+dev_f = None if device == "All" else device.upper()
+country_f = country.strip().lower() or None
+
+mode = st.segmented_control("View", ["Tracked keywords", "By page"], default="Tracked keywords",
+                            key="rt_mode") or "Tracked keywords"
+
+# ---------------------------------------------------------------- by page
+if mode == "By page":
+    with st.spinner("Reading Search Console..."):
+        try:
+            pages_df = rt.pages_overview(site, window, dev_f, country_f)
+        except Exception as e:
+            st.error(str(e))
+            st.stop()
+    if pages_df.empty:
+        st.info("No pages had search impressions in this period.")
+        st.stop()
+    ui.section("Your pages", f"{site} · last {window} days vs the {window} days before · every page that showed "
+               "in Google search")
+    ui.kpi_row([
+        {"label": "Ranking pages", "value": len(pages_df), "tone": "info", "note": "with impressions"},
+        {"label": "Pages in the top 10", "value": int((pages_df["top10"] > 0).sum()), "tone": "good",
+         "note": "for at least one keyword"},
+        {"label": "Keywords in the top 3", "value": int(pages_df["top3"].sum()), "tone": "good",
+         "note": "across all pages"},
+        {"label": "Pages moved down", "value": int((pages_df["change"] < -0.5).sum()),
+         "tone": "bad" if (pages_df["change"] < -0.5).any() else "neutral", "note": "average position"},
+    ])
+    q = st.text_input("Find a page", placeholder="Part of a URL, e.g. /blog/ or services", key="rt_page_q")
+    pv = pages_df[pages_df["page"].str.contains(q.strip(), case=False, regex=False)] if q.strip() else pages_df
+    sel = st.dataframe(
+        pv[["page", "keywords", "keywords_change", "top3", "top10", "position", "change", "clicks", "impressions",
+            "ctr"]],
+        hide_index=True, width="stretch", height=min(60 + 35 * len(pv), 460), on_select="rerun",
+        selection_mode="single-row", key="rt_pages_table",
+        column_config={
+            "page": st.column_config.LinkColumn("Page", width="large"),
+            "keywords": st.column_config.NumberColumn("Keywords", help="Searches this page showed up for."),
+            "keywords_change": st.column_config.NumberColumn("± Keywords", format="%+d"),
+            "top3": st.column_config.NumberColumn("Top 3"),
+            "top10": st.column_config.NumberColumn("Top 10"),
+            "position": st.column_config.NumberColumn("Avg. position", format="%.1f",
+                                                      help="Weighted by impressions. Lower is better."),
+            "change": st.column_config.NumberColumn(f"Change ({window}d)", format="%+.1f",
+                                                    help="Positive means the page moved up."),
+            "clicks": st.column_config.NumberColumn("Clicks"),
+            "impressions": st.column_config.NumberColumn("Impr."),
+            "ctr": st.column_config.NumberColumn("CTR", format="percent")})
+    st.download_button("Download pages (CSV)", pv.to_csv(index=False), "pages_rankings.csv")
+
+    rows = sel.selection.rows if sel and getattr(sel, "selection", None) else []
+    options = pv["page"].tolist()
+    chosen = options[rows[0]] if rows else None
+    chosen = st.selectbox("Keywords for page", options, index=options.index(chosen) if chosen in options else 0,
+                          help="Or click a row in the table above.", key="rt_page_pick")
+    with st.spinner("Loading this page's keywords..."):
+        try:
+            kw, kw_daily = rt.page_keywords(site, chosen, window, dev_f, country_f)
+        except Exception as e:
+            st.error(str(e))
+            st.stop()
+    if kw.empty:
+        st.info("No keywords for this page in the last 90 days.")
+        st.stop()
+    tracked_now = {t["keyword"] for t in rt.load_tracked(site)}
+    kw["tracked"] = kw["keyword"].isin(tracked_now)
+    ui.section(f"Keywords for this page ({len(kw)})", chosen)
+    st.dataframe(
+        kw.sort_values("impressions_28d", ascending=False)[
+            ["keyword", "position", "change", "change_28d", "best", "trend", "clicks_28d", "impressions_28d",
+             "tracked"]],
+        hide_index=True, width="stretch", height=min(60 + 35 * len(kw), 520),
+        column_config={
+            "position": st.column_config.NumberColumn("Position", format="%.1f"),
+            "change": st.column_config.NumberColumn(f"Change ({window}d)", format="%+.1f"),
+            "change_28d": st.column_config.NumberColumn("Change (28d)", format="%+.1f"),
+            "best": st.column_config.NumberColumn("Best (90d)", format="%.1f"),
+            "trend": st.column_config.LineChartColumn("Last 90 days", y_min=1, help="Lower is better."),
+            "clicks_28d": st.column_config.NumberColumn("Clicks (28d)"),
+            "impressions_28d": st.column_config.NumberColumn("Impr. (28d)"),
+            "tracked": st.column_config.CheckboxColumn("Tracked")})
+    untracked = kw[~kw["tracked"]].sort_values("impressions_28d", ascending=False)["keyword"].tolist()
+    t1, t2 = st.columns([3, 1])
+    add = t1.multiselect("Add to tracked keywords", untracked, key="rt_page_add")
+    if t2.button("Track selected", disabled=not add, key="rt_page_track"):
+        rt.save_keywords(site, add, "", clients.active_id())
+        st.toast(f"Tracking {len(add)} more keyword(s).")
+        st.rerun()
+    st.download_button("Download keywords (CSV)", kw.drop(columns=["trend"]).to_csv(index=False),
+                       "page_keywords.csv")
+    st.caption("Positions are Google's average positions from Search Console, counted on days this page showed "
+               "for the search.")
+    st.stop()
 
 tracked = rt.load_tracked(site)
 keywords = [t["keyword"] for t in tracked]
@@ -70,8 +163,7 @@ if not keywords:
 # ---------------------------------------------------------------- results
 with st.spinner("Reading Search Console..."):
     try:
-        df = rt.daily(site, keywords, 90, None if device == "All" else device.upper(),
-                      country.strip().lower() or None)
+        df = rt.daily(site, keywords, 90, dev_f, country_f)
         pages = rt.landing_pages(site, keywords)
     except Exception as e:
         st.error(str(e))
