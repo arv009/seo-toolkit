@@ -167,20 +167,57 @@ def _stop():
     st.stop()
 
 
+FEATURES = [
+    ("Site Audit", "A prioritised fix list for any site"),
+    ("Search Console insights", "Quick wins from your own data"),
+    ("Keyword Ideas", "Questions and long-tail searches"),
+    ("AI SEO Writer", "Optimized articles in minutes"),
+    ("AI Visibility", "Your brand in AI answers"),
+]
+
+
 def _screen(title: str, text: str):
-    # Card centred on screen. Desktop/tablet: 50% wide, 60% tall. Phones: 80% wide (10% each side),
-    # 70% tall (15% space above and below). Content is centred vertically inside the card.
+    """Centred card: message on the left, what the app does on the right (hidden on phones).
+    Desktop/tablet: 50% wide, 60% tall. Phones: 80% wide (10% each side), 70% tall."""
     st.html("""<style>
     .st-key-signin { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
-                     width: 50vw; height: 60vh; overflow-y: auto; z-index: 100;
+                     width: 50vw; min-height: 60vh; max-height: 94vh; overflow-y: auto; z-index: 100; padding: 22px !important;
                      display: flex; flex-direction: column; justify-content: center; }
-    @media (max-width: 640px) { .st-key-signin { width: 80vw; height: 70vh; padding: 26px 22px 18px !important; }
-                                .st-key-signin h1 { font-size: 1.6rem !important; } }
+    .st-key-signin [data-testid="stHorizontalBlock"] { align-items: stretch; flex: 1; }
+    .st-key-signin-main { justify-content: center; height: 100%; padding: 10px 8px 10px 18px; }
+    .st-key-signin-side { height: 100%; justify-content: center; border-radius: 12px; padding: 20px 22px;
+                          background: linear-gradient(160deg, #FFF1E8 0%, #FFE3D1 100%); }
+    .st-key-signin h1 { font-size: clamp(1.6rem, 2.2vw, 2.3rem) !important; line-height: 1.15; margin-bottom: 8px; }
+    .tk-feat { display: flex; gap: 12px; align-items: center; padding: 7px 0; }
+    .tk-feat-dot { flex: none; width: 26px; height: 26px; border-radius: 8px; background: #F26B1D; color: #fff;
+                   font-weight: 800; font-size: .8rem; display: flex; align-items: center; justify-content: center; }
+    .tk-feat b { display: block; color: #1E2432; font-size: .92rem; }
+    .tk-feat span { color: #6B7280; font-size: .8rem; line-height: 1.3; }
+    @media (max-height: 700px) { .tk-feat span { display: none; } .tk-feat { padding: 5px 0; } }
+    @media (max-width: 1024px) {   /* tablet: stack, feature list below in two columns */
+      .st-key-signin [data-testid="stHorizontalBlock"] { flex-direction: column; }
+      .st-key-signin [data-testid="stColumn"] { width: 100% !important; flex: 1 1 auto !important; min-width: 100%; }
+      .st-key-signin-main { padding: 8px 8px 0; }
+      .tk-feats { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; }
+      .tk-feat span { display: none; } .tk-feat { padding: 5px 0; }
+    }
+    @media (max-width: 640px) {
+      .st-key-signin { width: 80vw; min-height: 70vh; padding: 14px !important; }
+      .st-key-signin-side { display: none; }
+      .st-key-signin-main { padding: 8px; }
+    }
     </style>""")
+    features = "".join(f'<div class="tk-feat"><div class="tk-feat-dot">{i}</div><div><b>{html.escape(t)}</b>'
+                       f'<span>{html.escape(d)}</span></div></div>' for i, (t, d) in enumerate(FEATURES, 1))
     with st.container(key="signin"):
-        st.image(str(HERE / "assets" / "logo.svg"), width=190)
-        st.html(f"<h1>{title}</h1><p class='tk-hero-sub'>{text}</p>")
-        return st.container()
+        main, side = st.columns([1, 1], gap="medium")
+        with side, st.container(key="signin-side"):
+            st.html('<div class="tk-eyebrow" style="margin-bottom:6px">What you get</div>'
+                    f'<div class="tk-feats">{features}</div>')
+        with main, st.container(key="signin-main"):
+            st.image(str(HERE / "assets" / "logo.svg"), width=170)
+            st.html(f"<h1>{title}</h1><p class='tk-hero-sub'>{text}</p>")
+            return st.container()
 
 
 def gate():
