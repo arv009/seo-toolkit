@@ -150,7 +150,9 @@ def seo_checks(a: dict, keyword: str, secondary: list[str], target_len: int) -> 
 def client():
     import anthropic
     key = _secret("ANTHROPIC_API_KEY")
-    return anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()
+    if not key:
+        raise RuntimeError("No Anthropic API key. Add yours on the Settings page")
+    return anthropic.Anthropic(api_key=key)
 
 
 def stream_article(messages: list[dict], placeholder) -> tuple[str, str, list]:
@@ -178,7 +180,7 @@ def stream_article(messages: list[dict], placeholder) -> tuple[str, str, list]:
     except anthropic.APIConnectionError:
         st.error("Couldn't reach the Anthropic API. Check your internet connection.")
     except Exception as e:  # e.g. no credentials configured at all
-        st.error(f"Couldn't run the writer: {e}. Check that `ANTHROPIC_API_KEY` is set in the app secrets.")
+        st.error(f"Couldn't run the writer: {e}.")
     placeholder.empty()
     return "", "error", []
 

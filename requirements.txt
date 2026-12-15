@@ -9,3 +9,5 @@ openpyxl
 google-auth
 anthropic>=2.0
 markdown
+Authlib>=1.3.2
+cryptography

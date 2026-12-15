@@ -306,68 +306,33 @@ DATA_DIR = Path(__file__).resolve().parent / "data"
 _HISTORY_TABLE = "history"
 
 
-SECRETS_FILE = Path(__file__).resolve().parent / ".streamlit" / "secrets.toml"
+# Keys that belong to each user. With sign-in on, these come only from the user's own saved settings,
+# never from the app secrets, so nobody uses the owner's keys by accident.
+USER_KEYS = {"ANTHROPIC_API_KEY", "GSC_SERVICE_ACCOUNT", "GSC_DEFAULT_SITE", "GSC_REFRESH_TOKEN", "GSC_ACCOUNT"}
 
 
 def _secret(name: str):
-    """A setting: entered on the Settings page (this session) > app secrets > environment variable."""
+    """A setting. User keys: the user's saved settings (plus secrets/env in local single-user mode).
+    App settings (Supabase, admin list...): app secrets, then environment variables."""
     try:
         import streamlit as st
-        override = st.session_state.get("settings", {}).get(name)
-        if override:
-            return override
+        state = st.session_state
+        if name in USER_KEYS:
+            value = state.get("user_settings", {}).get(name)
+            if value or state.get("multi_user"):
+                return value or ""
         value = st.secrets.get(name, "")
     except Exception:
         value = ""
     return value or os.environ.get(name, "")
 
 
-def secret_source(name: str) -> str:
-    """'settings', 'secrets', 'env' or '' - where a setting currently comes from."""
+def current_owner() -> str:
     try:
         import streamlit as st
-        if st.session_state.get("settings", {}).get(name):
-            return "settings"
-        if st.secrets.get(name):
-            return "secrets"
+        return st.session_state.get("user_email", "local")
     except Exception:
-        pass
-    return "env" if os.environ.get(name) else ""
-
-
-def set_setting(name: str, value: str):
-    import streamlit as st
-    st.session_state.setdefault("settings", {})[name] = value
-
-
-def save_secrets_file(values: dict) -> Path:
-    """Merge `values` into .streamlit/secrets.toml (local use; Streamlit Cloud uses its Secrets box)."""
-    import tomllib
-    current = {}
-    if SECRETS_FILE.exists():
-        current = tomllib.loads(SECRETS_FILE.read_text())
-    current.update({k: v for k, v in values.items() if v})
-    SECRETS_FILE.parent.mkdir(exist_ok=True)
-    SECRETS_FILE.write_text(secrets_toml(current))
-    try:
-        import streamlit as st
-        st.secrets._secrets = None  # make Streamlit re-read the file
-    except Exception:
-        pass
-    return SECRETS_FILE
-
-
-def secrets_toml(values: dict) -> str:
-    lines = ["# Written by the SEO Toolkit Settings page. Never commit this file."]
-    for k, v in values.items():
-        if isinstance(v, dict):
-            v = json.dumps(v, indent=2)
-        v = str(v)
-        if "\n" in v or k == "GSC_SERVICE_ACCOUNT":
-            lines.append(f"{k} = '''\n{v.strip()}\n'''")   # literal string: keeps the JSON's backslashes
-        else:
-            lines.append(f"{k} = {json.dumps(v)}")
-    return "\n".join(lines) + "\n"
+        return "local"
 
 
 def on_streamlit_cloud() -> bool:
@@ -396,12 +361,16 @@ def load_history(name: str):
     sb = _supabase()
     if not sb:
         path = DATA_DIR / name
-        return pd.read_csv(path) if path.exists() else pd.DataFrame()
+        df = pd.read_csv(path) if path.exists() else pd.DataFrame()
+        if "owner" in df:
+            df = df[df["owner"].fillna("local") == current_owner()].drop(columns="owner")
+        return df
     endpoint, headers = sb
     records, offset, page, order = [], 0, 1000, []
     while True:  # Supabase returns at most 1,000 rows per request, so page through them
         r = requests.get(endpoint, headers=headers, timeout=30,
-                         params={"select": "data,cols", "dataset": f"eq.{name}", "order": "id.asc",
+                         params={"select": "data,cols", "dataset": f"eq.{name}", "owner": f"eq.{current_owner()}",
+                                 "order": "id.asc",
                                  "limit": page, "offset": offset})
         r.raise_for_status()
         batch = r.json()
@@ -423,7 +392,9 @@ def append_history(name: str, rows: list[dict]) -> str:
     if not sb:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         path = DATA_DIR / name
-        pd.concat([load_history(name), pd.DataFrame(rows)], ignore_index=True).to_csv(path, index=False)
+        old = pd.read_csv(path) if path.exists() else pd.DataFrame()
+        new = pd.DataFrame(rows).assign(owner=current_owner())
+        pd.concat([old, new], ignore_index=True).to_csv(path, index=False)
         return str(path)
     endpoint, headers = sb
     # Round-trip through pandas JSON so NaN becomes null and numpy numbers become plain numbers.
@@ -432,7 +403,8 @@ def append_history(name: str, rows: list[dict]) -> str:
     cols = [str(c) for c in frame.columns]
     for i in range(0, len(clean), 500):
         r = requests.post(endpoint, headers={**headers, "Prefer": "return=minimal"}, timeout=30,
-                          json=[{"dataset": name, "data": rec, "cols": cols} for rec in clean[i:i + 500]])
+                          json=[{"dataset": name, "owner": current_owner(), "data": rec, "cols": cols}
+                                for rec in clean[i:i + 500]])
         r.raise_for_status()
     return history_location(name)
 

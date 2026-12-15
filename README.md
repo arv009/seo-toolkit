@@ -45,23 +45,52 @@ The code lives in a private GitHub repo. To deploy:
 
 1. Go to [share.streamlit.io](https://share.streamlit.io), sign in with GitHub and allow access to private repos.
 2. Click **Create app**, choose to deploy from GitHub, and enter: repository `arv009/seo-toolkit`, branch `main`, main file `Home.py`.
-3. Open **Advanced settings → Secrets** and paste the contents of `.streamlit/secrets.toml.example`, with your real keys filled in.
+3. Open **Advanced settings → Secrets** and paste the contents of `.streamlit/secrets.toml.example`, filled in as described in **Accounts and sign-in** below.
 4. Click **Deploy**. Every `git push` to `main` updates the app automatically.
 
-## Saved history (Supabase)
+## Accounts and sign-in
 
-AI Visibility history is stored in the Supabase project **seo-toolkit**, in table `history`. Each saved record is one row, with `dataset` naming the tool and `data` holding the fields. Row-level security is on with no public access rules, so only the app (using the **secret** key in its secrets) can read or write it. Without `SUPABASE_URL` and `SUPABASE_KEY`, the app falls back to CSV files in `data/`. That's fine locally, but Streamlit Cloud deletes those files whenever the app restarts.
+People sign in with Google, and only emails you approve get in. Each person adds their **own** Anthropic API key and connects their **own** Search Console in **Settings**. Their keys are encrypted before they're stored, and their AI Visibility history is visible only to them. You don't put any user API keys in the Streamlit secrets.
 
-## Settings (API keys and connections)
+### What goes in the Streamlit secrets (app settings only)
 
-Open **Settings** in the sidebar to connect everything in one place. Each tab lets you enter a key, test it, and use it straight away:
+| Secret | What it is |
+|---|---|
+| `ADMIN_EMAILS` | Your Google email (comma-separate several). Admins are always let in and see a **Users** tab in Settings to approve requests, add, block or remove people. |
+| `ENCRYPTION_KEY` | A long random string that encrypts everyone's saved keys. Make one with `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`. If you change it, everyone has to enter their keys again. |
+| `SUPABASE_URL`, `SUPABASE_KEY` | The app's database (accounts, encrypted keys, history). Use the **secret** key. |
+| `[auth]` section | Google sign-in: `redirect_uri`, `cookie_secret` (another random string), `client_id`, `client_secret`, `server_metadata_url`. |
 
-- **Google Search Console:** upload or paste a service account JSON key, then pick the default property. Used by the dashboard, Search Console, Keyword Ideas and the AI SEO Writer. The page includes step-by-step instructions for creating the key.
-- **Claude (AI writer):** your Anthropic API key from platform.claude.com. Testing it costs nothing.
-- **Supabase (history):** project URL and secret key, for saving AI Visibility history permanently.
-- **Save & deploy:** keys entered on the page last only for that browser session. Locally, **Save to secrets.toml** writes them to `.streamlit/secrets.toml` (git ignores it). On Streamlit Cloud, apps can't change their own secrets, so the tab shows the exact lines to paste into your app's **Settings → Secrets**.
+### Set up Google sign-in and "Connect Search Console" (one time)
 
-Settings are read in this order: entered on the Settings page, then app secrets, then environment variables. Keys stored in secrets are never shown on the page.
+One Google OAuth client does both.
+
+1. Go to **console.cloud.google.com** and create a project (or pick one). Open **APIs & Services → Library** and enable the **Google Search Console API**.
+2. Open **Google Auth Platform** (OAuth consent screen). Choose **External**, enter an app name ("SEO Toolkit") and your email.
+3. Under **Data access**, add the scope `.../auth/webmasters.readonly` (Search Console, read only).
+4. Under **Audience**, click **Publish app** so it's *In production*. Otherwise Google signs people out of Search Console after 7 days and only allows listed test users. Until Google verifies the app, users see an "unverified app" warning (they click **Advanced → Go to SEO Toolkit**) and the limit is 100 users. To remove the warning, submit the app for verification there (needs a privacy policy page).
+5. Under **Clients**, click **Create client**, choose **Web application**, and add these **Authorized redirect URIs** (use your real app address):
+   - `https://YOUR-APP.streamlit.app/oauth2callback` (sign-in)
+   - `https://YOUR-APP.streamlit.app/settings` (Connect Search Console)
+   - for testing on your computer, also `http://localhost:8501/oauth2callback` and `http://localhost:8501/settings`
+6. Copy the **Client ID** and **Client secret** into the `[auth]` section of the secrets, set `redirect_uri` to the `/oauth2callback` address, and save.
+7. Open the app, sign in with the email in `ADMIN_EMAILS`, and approve people in **Settings → Users**. Others click **Request access** after signing in.
+
+**Running on your own computer without sign-in:** leave the `[auth]` section out of `.streamlit/secrets.toml`. The app then runs as a single local user, and you can put `ANTHROPIC_API_KEY` and `GSC_SERVICE_ACCOUNT` in that file. On Streamlit Cloud the app refuses to run without sign-in, so it's never open to everyone by accident.
+
+### Where data is stored
+
+The Supabase project **seo-toolkit** has three tables. Row-level security is on with no public access rules, so only the app (with the secret key) can read or write them.
+- `app_users`: the approved list and access requests.
+- `user_settings`: each user's keys, encrypted with `ENCRYPTION_KEY`.
+- `history`: AI Visibility audits, with an `owner` column so each person sees only their own.
+
+## Settings
+
+- **Google Search Console:** **Connect Search Console** takes you to Google; pick your account and click Allow. Then choose your default property. An advanced option accepts a service account key instead.
+- **Claude (AI writer):** paste your Anthropic API key (from platform.claude.com) and click **Test and save**. Testing is free; writing is billed to your own Anthropic account.
+- **Account:** who you're signed in as, and Sign out.
+- **Users** (admins only): approve or decline requests, add people by email, block or remove accounts.
 
 Keyword Ideas uses Google's public search-suggestion endpoint, which needs no key but gives no search volumes. Connect Search Console to see your own impressions instead.
 
@@ -73,7 +102,8 @@ ui.py                   design system: CSS theme, page headers, cards, KPI cards
                         and the list of tools shown in the sidebar and on the dashboard
 pages/0_Dashboard.py    home page: search bar (site audit, page check, keyword ideas) and a Search Console snapshot
 pages/1–8_*.py          one file per tool
-pages/9_Settings.py     API keys and connections
+pages/9_Settings.py     your connections and keys; Users tab for admins
+accounts.py             Google sign-in, approved users, encrypted per-user keys
 gsc.py                  shared Google Search Console connection and queries
 seo_utils.py            shared fetching, HTML analysis, scoring and history storage (Supabase or CSV)
 site_audit.py           site audit crawler and issue rules

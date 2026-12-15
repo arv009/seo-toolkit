@@ -1,175 +1,184 @@
-
-import requests
+import pandas as pd
 import streamlit as st
 
+import accounts
 import gsc
 import ui
-from seo_utils import _secret, on_streamlit_cloud, save_secrets_file, secret_source, secrets_toml, set_setting
+from seo_utils import _secret
 
-ui.header("Settings", "API keys and connections for every tool. Enter a key, test it, and it's used straight away. "
-          "Then save it so it's there next time.", eyebrow="Settings")
+multi = accounts.multi_user()
+ui.header("Settings", "Your own connections and API keys. "
+          + ("They're saved to your account, encrypted, and only you can use them."
+             if multi else "Running in local single-user mode: keys entered here last for this session; "
+             "add them to .streamlit/secrets.toml to keep them."), eyebrow="Settings")
 
-SOURCE_LABEL = {"settings": "entered on this page (this session)", "secrets": "app secrets",
-                "env": "environment variable"}
-SETTINGS = {  # name -> what uses it
-    "GSC_SERVICE_ACCOUNT": "Search Console, dashboard, Keyword Ideas, AI SEO Writer",
-    "GSC_DEFAULT_SITE": "Default Search Console property",
-    "ANTHROPIC_API_KEY": "AI SEO Writer",
-    "SUPABASE_URL": "Saved history (AI Visibility)",
-    "SUPABASE_KEY": "Saved history (AI Visibility)",
-}
-
-
-def status(name: str, ok_text: str = "Connected"):
-    src = secret_source(name)
-    if src:
-        st.html(ui.badge(ok_text, "good") + f' &nbsp;<span class="tk-row-detail">from {SOURCE_LABEL[src]}</span>')
-    else:
-        st.html(ui.badge("Not set", "neutral"))
+accounts.refresh_settings(force=True)  # pick up changes made in another tab (e.g. after Connect)
+msg = gsc.handle_callback()
+if msg:
+    kind, text = msg.split(":", 1)
+    (st.success if kind == "ok" else st.error)(text)
 
 
-def mask(v: str) -> str:
-    return v[:7] + "..." + v[-4:] if len(v) > 14 else "set"
+def saved_badge(name: str) -> str:
+    return ui.badge("Connected", "good") if _secret(name) else ui.badge("Not connected", "neutral")
 
 
-tab_gsc, tab_ai, tab_db, tab_save = st.tabs(["Google Search Console", "Claude (AI writer)", "Supabase (history)",
-                                             "Save & deploy"])
+tabs = ["Google Search Console", "Claude (AI writer)", "Account"] + (["Users"] if accounts.is_admin() and multi else [])
+tab_gsc, tab_ai, tab_me, *tab_admin = st.tabs(tabs)
 
 # ---------------------------------------------------------------- Search Console
 with tab_gsc:
     with ui.card():
-        status("GSC_SERVICE_ACCOUNT")
         if gsc.is_connected():
-            st.html(f'<div class="tk-row-detail">Service account: <b>{ui.esc(gsc.client_email())}</b></div>')
+            st.html(ui.badge("Connected", "good") + f' &nbsp;<span class="tk-row-detail">as '
+                    f'<b>{ui.esc(gsc.connected_as())}</b></span>')
             try:
                 props = gsc.sites()
             except Exception as e:
                 props = None
-                st.error(f"Couldn't list properties: {e}")
+                st.error(f"Couldn't list your properties: {e}")
             if props:
                 current = gsc.default_site()
                 site = st.selectbox("Default property", props,
                                     index=props.index(current) if current in props else 0,
                                     help="Used by the dashboard, Search Console, Keyword Ideas and the AI writer.")
                 if site != _secret("GSC_DEFAULT_SITE"):
-                    set_setting("GSC_DEFAULT_SITE", site)
-                st.caption(f"{len(props)} propert{'y' if len(props) == 1 else 'ies'} available to this account.")
+                    accounts.save_setting("GSC_DEFAULT_SITE", site)
+                st.caption(f"{len(props)} propert{'y' if len(props) == 1 else 'ies'} available.")
             elif props == []:
-                st.warning("Connected, but no properties are shared with this service account yet. In Search "
-                           "Console open **Settings → Users and permissions → Add user**, enter the email above "
-                           "and choose *Restricted*.")
-
-        st.markdown("**Service account key**" + (" (replace)" if gsc.is_connected() else ""))
-        up = st.file_uploader("Upload the JSON key file", type=["json"], key="gsc_upload")
-        pasted = st.text_area("...or paste its contents", height=100, key="gsc_paste",
-                              placeholder='{"type": "service_account", "project_id": ..., "private_key": ...}')
-        if st.button("Test and connect", type="primary", key="gsc_go", icon=":material/link:"):
-            text = up.getvalue().decode("utf-8") if up else pasted.strip()
-            if not text:
-                st.warning("Upload or paste the key first.")
+                st.warning("This Google account has no Search Console properties. Connect with the account you "
+                           "use in Search Console, or ask the site owner to add you as a user.")
+            if st.button("Disconnect", icon=":material/link_off:"):
+                gsc.disconnect()
+                st.rerun()
+        else:
+            st.html(ui.badge("Not connected", "neutral"))
+            if gsc.oauth_available():
+                st.markdown("Connect your own Google account to use your Search Console data in the dashboard, "
+                            "Search Console, Keyword Ideas and the AI writer. The app can only read your data.")
+                st.link_button("Connect Search Console", gsc.connect_url(), type="primary",
+                               icon=":material/link:")
+                st.caption("Google opens in a new tab. Pick your account and click Allow (tick the Search Console "
+                           "box if asked). If Google warns that the app isn't verified, click Advanced, then Go to "
+                           "the app. When you're sent back, Search Console is connected.")
             else:
-                try:
-                    info = gsc.parse_key(text)
-                    gsc.set_key(info)
-                    found = gsc.sites()
-                    st.success(f"Connected as {info['client_email']}. {len(found)} properties found.")
-                    st.rerun()
-                except Exception as e:
-                    st.error(str(e))
+                st.markdown("The **Connect Search Console** button appears once Google sign-in is set up "
+                            "(see the README). Until then, use a service account key below.")
 
-    with st.expander("How to get a Search Console key (one time, about 5 minutes)"):
-        st.markdown(
-            "1. Go to **console.cloud.google.com**, create a project (or pick one), open "
-            "**APIs & Services → Library** and enable the **Google Search Console API**.\n"
-            "2. Open **IAM & Admin → Service Accounts → Create service account**. Any name; it needs no roles.\n"
-            "3. Open the new service account → **Keys → Add key → Create new key → JSON**. A `.json` file downloads.\n"
-            "4. In **Search Console → Settings → Users and permissions → Add user**, paste the service account's "
-            "email (ends in `iam.gserviceaccount.com`) and choose *Restricted*. Repeat for each property.\n"
-            "5. Upload the JSON file above and click **Test and connect**.")
+    with st.expander("Advanced: connect with a service account key instead"):
+        st.markdown("For agencies with a Google Cloud service account. Add the service account's email "
+                    "(ends in `iam.gserviceaccount.com`) as a user on each property in Search Console, then upload "
+                    "its JSON key.")
+        up = st.file_uploader("Service account JSON key", type=["json"], key="gsc_upload")
+        if up and st.button("Test and connect", key="gsc_key_go"):
+            try:
+                info = gsc.parse_key(up.getvalue().decode("utf-8"))
+                gsc.set_key(info)
+                st.success(f"Connected as {info['client_email']}: {len(gsc.sites())} properties found.")
+                st.rerun()
+            except Exception as e:
+                st.error(str(e))
 
 # ---------------------------------------------------------------- Claude
 with tab_ai:
     with ui.card():
-        status("ANTHROPIC_API_KEY")
-        key = st.text_input("Anthropic API key", type="password", placeholder="sk-ant-...", key="ai_key")
-        if st.button("Test and save", type="primary", key="ai_go", icon=":material/key:"):
+        key_now = _secret("ANTHROPIC_API_KEY")
+        st.html(saved_badge("ANTHROPIC_API_KEY") + (
+            f' &nbsp;<span class="tk-row-detail">key ending in <b>{ui.esc(key_now[-4:])}</b></span>'
+            if key_now else ""))
+        key = st.text_input("Your Anthropic API key", type="password", placeholder="sk-ant-...", key="ai_key")
+        c1, c2 = st.columns([1, 4])
+        if c1.button("Test and save", type="primary", key="ai_go", icon=":material/key:"):
             if not key.strip():
                 st.warning("Paste the key first.")
             else:
                 import anthropic
                 try:
                     anthropic.Anthropic(api_key=key.strip()).models.retrieve("claude-haiku-5-5")
-                    set_setting("ANTHROPIC_API_KEY", key.strip())
-                    st.success("Key works. The AI SEO Writer is ready.")
+                    accounts.save_setting("ANTHROPIC_API_KEY", key.strip())
+                    st.success("Key works and is saved. The AI SEO Writer is ready.")
                 except anthropic.AuthenticationError:
                     st.error("That key was rejected. Check you copied the whole key.")
                 except Exception as e:
                     st.error(f"Couldn't check the key: {e}")
-        st.caption("The test only looks up the model, so it costs nothing. Writing uses Claude Haiku 5.5: about "
-                   "$0.10 per million input tokens and $0.50 per million output tokens, so a 1,500-word article "
-                   "costs well under one US cent.")
+        if key_now and c2.button("Remove key", key="ai_rm"):
+            accounts.save_setting("ANTHROPIC_API_KEY", None)
+            st.rerun()
+        st.caption("The test only looks up the model, so it's free. The writer uses Claude Haiku 5.5, billed to "
+                   "your own Anthropic account: a 1,500-word article costs well under one US cent.")
     with st.expander("How to get an Anthropic API key"):
-        st.markdown("1. Sign in at **platform.claude.com** (this is separate from a claude.ai chat account).\n"
-                    "2. Add a payment method or credits under **Billing**.\n"
-                    "3. Open **API keys → Create key**, copy it, and paste it above.")
+        st.markdown("1. Sign in at **platform.claude.com** (separate from a claude.ai chat account).\n"
+                    "2. Add credits under **Billing**.\n"
+                    "3. Open **API keys → Create key**, copy it and paste it above.")
 
-# ---------------------------------------------------------------- Supabase
-with tab_db:
+# ---------------------------------------------------------------- account
+with tab_me:
     with ui.card():
-        status("SUPABASE_KEY", "Connected" if _secret("SUPABASE_URL") else "Key set")
-        st.caption("Keeps AI Visibility audits permanently. Without it, history is kept in local files, which "
-                   "Streamlit Cloud deletes when the app restarts.")
-        url = st.text_input("Supabase project URL", value=_secret("SUPABASE_URL") or "",
-                            placeholder="https://xxxx.supabase.co", key="db_url")
-        dbkey = st.text_input("Supabase secret key", type="password", placeholder="sb_secret_...", key="db_key")
-        if st.button("Test and save", type="primary", key="db_go", icon=":material/database:"):
-            k = dbkey.strip() or _secret("SUPABASE_KEY")
-            if not (url.strip() and k):
-                st.warning("Enter the URL and the secret key.")
-            else:
-                headers = {"apikey": k}
-                if k.startswith("eyJ"):
-                    headers["Authorization"] = f"Bearer {k}"
-                try:
-                    r = requests.get(f"{url.strip().rstrip('/')}/rest/v1/history?select=dataset&limit=1",
-                                     headers=headers, timeout=15)
-                    if r.status_code == 200:
-                        set_setting("SUPABASE_URL", url.strip().rstrip("/"))
-                        if dbkey.strip():
-                            set_setting("SUPABASE_KEY", dbkey.strip())
-                        st.success("Connected to Supabase.")
-                    else:
-                        st.error(f"Supabase returned {r.status_code}: {r.text[:200]}")
-                except Exception as e:
-                    st.error(f"Couldn't reach Supabase: {e}")
-    with st.expander("Where to find these"):
-        st.markdown("Supabase dashboard → your project → **Project Settings → API Keys**. Use the **secret** key "
-                    "(not the publishable one): the history table only accepts the secret key.")
+        if multi:
+            st.html(f'<div class="tk-row-title">{ui.esc(st.session_state.get("user_name") or "")}</div>'
+                    f'<div class="tk-row-detail">{ui.esc(accounts.current_email())}'
+                    + (" &middot; admin" if accounts.is_admin() else "") + "</div>")
+            st.caption("Your keys are encrypted before they're stored, and your AI Visibility history is visible "
+                       "only to you.")
+            st.button("Sign out", on_click=st.logout, icon=":material/logout:")
+        else:
+            st.markdown("Sign-in is off, so this copy of the app runs as a single local user. To let other "
+                        "people use it with their own accounts, set up Google sign-in (see the README).")
 
-# ---------------------------------------------------------------- save
-with tab_save:
-    entered = st.session_state.get("settings", {})
-    rows = []
-    for name, used_by in SETTINGS.items():
-        src = secret_source(name)
-        rows.append({"Setting": name, "Used by": used_by,
-                     "Status": SOURCE_LABEL.get(src, "not set") if src else "not set"})
-    st.dataframe(rows, hide_index=True, width="stretch")
-    st.caption("Keys you enter on this page work right away, but only until you close or refresh this tab. "
-               "Save them to keep them.")
+# ---------------------------------------------------------------- users (admins)
+if tab_admin:
+    with tab_admin[0]:
+        try:
+            users = accounts.list_users()
+        except Exception as e:
+            users = []
+            st.error(str(e))
+        pending = [u for u in users if u["status"] == "pending"]
+        ui.section("Access requests", "People who signed in and asked for access.")
+        if not pending:
+            st.caption("No requests waiting.")
+        for u in pending:
+            with ui.card():
+                a, b, c = st.columns([4, 1, 1], vertical_alignment="center")
+                a.html(f'<div class="tk-row-title">{ui.esc(u.get("name") or u["email"])}</div>'
+                       f'<div class="tk-row-detail">{ui.esc(u["email"])} &middot; asked '
+                       f'{ui.esc(str(u["requested_at"])[:10])}</div>')
+                if b.button("Approve", key=f"ok_{u['email']}", type="primary", width="stretch"):
+                    accounts.set_status(u["email"], "approved")
+                    st.rerun()
+                if c.button("Decline", key=f"no_{u['email']}", width="stretch"):
+                    accounts.set_status(u["email"], "blocked")
+                    st.rerun()
 
-    if not entered:
-        st.info("Nothing new to save. Enter and test a key in one of the other tabs first.")
-    elif on_streamlit_cloud():
-        ui.section("Save on Streamlit Cloud", "Streamlit Cloud doesn't let apps change their own secrets, so "
-                   "copy this into your app's **Settings → Secrets** box (add it below what's there) and save.")
-        st.code(secrets_toml(entered), language="toml")
-        st.warning("This box shows your keys in plain text. Don't share a screenshot of it.")
-    else:
-        ui.section("Save on this computer", f"Writes {len(entered)} setting(s) to `.streamlit/secrets.toml`, "
-                   "which git ignores, so the keys never reach GitHub.")
-        if st.button("Save to secrets.toml", type="primary", icon=":material/save:"):
-            path = save_secrets_file(entered)
-            st.success(f"Saved to {path}.")
-        with st.expander("For Streamlit Cloud: paste this into your app's Settings → Secrets"):
-            st.code(secrets_toml(entered), language="toml")
+        ui.section("Add someone", "They can sign in with this Google email straight away.")
+        with st.form("add_user", clear_on_submit=True, border=False):
+            a, b = st.columns([4, 1], vertical_alignment="bottom")
+            new = a.text_input("Email", placeholder="name@gmail.com")
+            if b.form_submit_button("Add", type="primary", width="stretch"):
+                if "@" not in new:
+                    st.warning("Enter a valid email.")
+                else:
+                    accounts.upsert_user(new.strip().lower(), status="approved",
+                                         approved_at=pd.Timestamp.now(tz="UTC").isoformat())
+                    st.rerun()
+
+        ui.section("Everyone", "Admins are set with ADMIN_EMAILS in the app secrets.")
+        if users:
+            df = pd.DataFrame(users)[["email", "name", "status", "is_admin", "requested_at", "approved_at"]]
+            st.dataframe(df, hide_index=True, width="stretch", column_config={
+                "is_admin": st.column_config.CheckboxColumn("Admin"),
+                "requested_at": st.column_config.DatetimeColumn("Requested", format="YYYY-MM-DD"),
+                "approved_at": st.column_config.DatetimeColumn("Approved", format="YYYY-MM-DD")})
+            others = [u["email"] for u in users if not u.get("is_admin")]
+            if others:
+                a, d, b, c = st.columns([3, 1, 1, 1], vertical_alignment="bottom")
+                who = a.selectbox("Change access for", others)
+                if d.button("Approve", width="stretch"):
+                    accounts.set_status(who, "approved")
+                    st.rerun()
+                if b.button("Block", width="stretch"):
+                    accounts.set_status(who, "blocked")
+                    st.rerun()
+                if c.button("Remove", width="stretch", help="Deletes the account and its saved keys."):
+                    accounts.delete_user(who)
+                    st.rerun()
