@@ -25,8 +25,9 @@ def saved_badge(name: str) -> str:
     return ui.badge("Connected", "good") if _secret(name) else ui.badge("Not connected", "neutral")
 
 
-tabs = ["Google Search Console", "Claude (AI writer)", "Account"] + (["Users"] if accounts.is_admin() and multi else [])
-tab_gsc, tab_ai, tab_me, *tab_admin = st.tabs(tabs)
+tabs = ["Google Search Console", "Claude (AI writer)", "AI platforms & data", "Account"] + (
+    ["Users"] if accounts.is_admin() and multi else [])
+tab_gsc, tab_ai, tab_data, tab_me, *tab_admin = st.tabs(tabs)
 
 # ---------------------------------------------------------------- Search Console
 with tab_gsc:
@@ -112,6 +113,85 @@ with tab_ai:
         st.markdown("1. Sign in at **platform.claude.com** (separate from a claude.ai chat account).\n"
                     "2. Add credits under **Billing**.\n"
                     "3. Open **API keys → Create key**, copy it and paste it above.")
+
+# ---------------------------------------------------------------- other AI platforms and data providers
+SERVICES = [
+    # (title, setting, help, test: (url, how) or None, model setting, where to get it)
+    ("ChatGPT (OpenAI)", "OPENAI_API_KEY", "AI Visibility: run prompts on ChatGPT with web search.",
+     ("https://api.openai.com/v1/models", "bearer"), "OPENAI_MODEL", "platform.openai.com → API keys"),
+    ("Perplexity", "PERPLEXITY_API_KEY", "AI Visibility: run prompts on Perplexity Sonar.", None,
+     "PERPLEXITY_MODEL", "perplexity.ai → Settings → API"),
+    ("Gemini (Google AI Studio)", "GEMINI_API_KEY", "AI Visibility: run prompts on Gemini with Google Search.",
+     ("https://generativelanguage.googleapis.com/v1beta/models", "goog"), "GEMINI_MODEL",
+     "aistudio.google.com → Get API key"),
+    ("SerpApi", "SERPAPI_API_KEY", "AI Visibility: check Google AI Overviews (1 search per prompt; free plan "
+     "has 250 searches a month).", ("https://serpapi.com/account.json", "param"), None, "serpapi.com → Dashboard"),
+]
+
+
+def test_key(url: str, how: str, key: str) -> bool:
+    import requests
+    headers = {"Authorization": f"Bearer {key}"} if how == "bearer" else {"x-goog-api-key": key} if how == "goog" else {}
+    params = {"api_key": key} if how == "param" else None
+    try:
+        return requests.get(url, headers=headers, params=params, timeout=20).status_code == 200
+    except Exception:
+        return False
+
+
+with tab_data:
+    import ai_platforms
+    st.caption("Optional keys for the AI Visibility and Backlinks pages. Each is billed to your own account with "
+               "that service, and saved encrypted to your account.")
+    for title, setting, help_text, test, model_setting, where in SERVICES:
+        with ui.card():
+            now = _secret(setting)
+            st.html(f'<div class="tk-row-title">{ui.esc(title)} &nbsp;{saved_badge(setting)}</div>'
+                    f'<div class="tk-row-detail">{ui.esc(help_text)} Get a key: {ui.esc(where)}.</div>')
+            a, b, c = st.columns([3, 1, 1], vertical_alignment="bottom")
+            new = a.text_input("API key", type="password", key=f"k_{setting}",
+                               placeholder=f"key ending in {now[-4:]}" if now else "Paste the key")
+            if b.button("Save", key=f"s_{setting}", type="primary", width="stretch"):
+                if not new.strip():
+                    st.warning("Paste the key first.")
+                elif test and not test_key(test[0], test[1], new.strip()):
+                    st.error("That key didn't work. Check you copied all of it.")
+                else:
+                    accounts.save_setting(setting, new.strip())
+                    st.success("Saved" + (" and tested." if test else "."))
+            if now and c.button("Remove", key=f"r_{setting}", width="stretch"):
+                accounts.save_setting(setting, None)
+                st.rerun()
+            if model_setting:
+                platform = {"OPENAI_MODEL": "ChatGPT", "PERPLEXITY_MODEL": "Perplexity", "GEMINI_MODEL": "Gemini"}[
+                    model_setting]
+                m = st.text_input("Model", value=_secret(model_setting) or ai_platforms.DEFAULT_MODELS[platform],
+                                  key=f"m_{model_setting}", help="Change this if the provider renames its models.")
+                if m.strip() and m.strip() != (_secret(model_setting) or ai_platforms.DEFAULT_MODELS[platform]):
+                    accounts.save_setting(model_setting, m.strip())
+                    st.toast("Model saved.")
+    with ui.card():
+        st.html(f'<div class="tk-row-title">DataForSEO &nbsp;{saved_badge("DATAFORSEO_PASSWORD")}</div>'
+                '<div class="tk-row-detail">Backlinks: competitor backlink profiles, referring domains, anchors and '
+                "link gaps. Pay as you go (about US$0.02-0.05 per lookup). Get API login and password: "
+                "app.dataforseo.com → API Access.</div>")
+        a, b, c = st.columns([2, 2, 1], vertical_alignment="bottom")
+        login = a.text_input("API login (email)", value=_secret("DATAFORSEO_LOGIN"), key="dfs_login")
+        pwd = b.text_input("API password", type="password", key="dfs_pwd",
+                           placeholder="saved" if _secret("DATAFORSEO_PASSWORD") else "")
+        if c.button("Save", key="dfs_save", type="primary", width="stretch"):
+            import requests
+            try:
+                ok = requests.get("https://api.dataforseo.com/v3/appendix/user_data", auth=(login.strip(), pwd.strip()),
+                                  timeout=20).status_code == 200
+            except Exception:
+                ok = False
+            if not ok:
+                st.error("DataForSEO didn't accept that login and password.")
+            else:
+                accounts.save_setting("DATAFORSEO_LOGIN", login.strip())
+                accounts.save_setting("DATAFORSEO_PASSWORD", pwd.strip())
+                st.success("Saved and tested.")
 
 # ---------------------------------------------------------------- account
 with tab_me:

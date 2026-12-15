@@ -66,10 +66,9 @@ with ui.card():
             prop = st.selectbox("Search Console property", props, index=props.index(pref) if pref in props else 0)
     else:
         st.caption("Connect Search Console in Settings to include search performance.")
-    sections = st.pills("Include", ["Search performance", "Quick wins", "Site audit", "Core Web Vitals",
-                                    "Page changes", "AI visibility"], selection_mode="multi",
-                        default=["Search performance", "Quick wins", "Site audit", "Core Web Vitals", "Page changes",
-                                 "AI visibility"])
+    all_sections = ["Search performance", "Quick wins", "Rankings", "Action plan", "Site audit", "Core Web Vitals",
+                    "Page changes", "AI visibility"]
+    sections = st.pills("Include", all_sections, selection_mode="multi", default=all_sections)
     summary = st.text_area("Summary and next steps (top of the report)", height=130,
                            placeholder="What happened this month, what you did, and what's next.\n"
                                        "- Fixed 12 broken links\n- Next: add FAQs to the service pages")
@@ -200,6 +199,15 @@ if go:
                 data["gsc"] = search_data(start, end, p_start, p_end)
             except Exception as e:
                 problems.append(f"Search Console: {e}")
+        if "Rankings" in sections and prop:
+            import dashboard_export as dx
+            try:
+                data["rankings"], _ = dx.rankings(prop)
+            except Exception as e:
+                problems.append(f"Rankings: {e}")
+        if "Action plan" in sections:
+            import dashboard_export as dx
+            data["plan"], _ = dx.plan(site)
         if "Site audit" in sections:
             data["audit"] = audit_data()
             if not data["audit"]:

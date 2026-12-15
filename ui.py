@@ -287,6 +287,8 @@ def chart_color() -> str:
 # ---------------------------------------------------------------- tool registry (navigation + dashboard)
 TOOLS = [
     # (file, title, material icon, sidebar section, url path, description)
+    ("pages/16_Action_Plan.py", "What to Fix First", "checklist", "Site analysis", "action-plan",
+     "Claude turns your audit, Search Console and speed data into a short, prioritised to-do list."),
     ("pages/2_Site_Audit.py", "Site Audit", "travel_explore", "Site analysis", "site-audit",
      "Crawl a whole website and get a prioritised list of on-page and technical SEO issues to fix."),
     ("pages/1_On-Page_Checker.py", "On-Page Checker", "fact_check", "Site analysis", "on-page",
@@ -295,6 +297,8 @@ TOOLS = [
      "Real-user loading and responsiveness data from Google, plus the fixes that save the most time."),
     ("pages/4_Search_Console.py", "Search Console", "query_stats", "Search performance", "search-console",
      "Striking-distance keywords, low CTR, zero clicks, cannibalization, winners and losers."),
+    ("pages/15_Rank_Tracker.py", "Rank Tracker", "trending_up", "Search performance", "rank-tracker",
+     "Daily Google positions for your keywords from Search Console. Free and unlimited."),
     ("pages/13_Change_Tracker.py", "Change Tracker", "published_with_changes", "Search performance", "change-tracker",
      "Log title, meta and content changes, then see clicks, CTR and position before and after."),
     ("pages/3_Keyword_Ideas.py", "Keyword Ideas", "manage_search", "Keywords & content", "keyword-ideas",
@@ -308,7 +312,9 @@ TOOLS = [
     ("pages/6_Schema_Generator.py", "Schema Generator", "data_object", "Keywords & content", "schema",
      "Generate ready-to-paste JSON-LD structured data for articles, products, businesses and more."),
     ("pages/7_AI_Visibility.py", "AI Visibility", "smart_toy", "AI search", "ai-visibility",
-     "Track how often ChatGPT, Claude, Gemini and Perplexity mention your brand versus competitors."),
+     "How often ChatGPT, Claude, Gemini, Perplexity and Google AI Overviews mention your brand vs competitors."),
+    ("pages/17_Backlinks.py", "Backlinks", "link", "Site analysis", "backlinks",
+     "Compare competitors' backlinks and find sites that link to them but not to you."),
     ("pages/14_Client_Report.py", "Client Report", "picture_as_pdf", "Clients & reports", "client-report",
      "A branded PDF with search performance, quick wins, audit progress, Core Web Vitals and AI visibility."),
     ("pages/11_Clients.py", "Clients", "groups", "Clients & reports", "clients",

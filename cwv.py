@@ -57,7 +57,22 @@ def run(url: str, strategy: str = "mobile") -> dict:
     if r.status_code != 200:
         msg = (r.json().get("error", {}).get("message", "") if r.headers.get("content-type", "").startswith(
             "application/json") else "")
-        raise RuntimeError(f"PageSpeed Insights couldn't test this URL ({r.status_code}). {msg[:160]}".strip())
+        friendly = {
+            "FAILED_DOCUMENT_REQUEST": "Google couldn't load the page. The site may be down, blocking Google, or "
+                                       "have an SSL (https) problem. Open the URL in a browser to check.",
+            "ERRORED_DOCUMENT_REQUEST": "Google couldn't load the page. The site may be down, blocking Google, or "
+                                        "have an SSL (https) problem. Open the URL in a browser to check.",
+            "NO_FCP": "The page didn't show any content while Google was testing it. It may be blank, very slow, or "
+                      "need a login.",
+            "DNS_FAILURE": "That domain name doesn't resolve. Check the URL is spelled correctly.",
+            "NOT_HTML": "That URL isn't a web page (it returned a file or data).",
+            "PROTOCOL_TIMEOUT": "The page took too long to load for Google to test it. Try again.",
+        }
+        known = next((v for k, v in friendly.items() if k in msg), None)
+        if known:
+            raise RuntimeError(known)
+        short = msg[:200].rsplit(" ", 1)[0] + "..." if len(msg) > 200 else msg
+        raise RuntimeError(f"PageSpeed Insights couldn't test this URL ({r.status_code}). {short}".strip())
     data = r.json()
     page_field = data.get("loadingExperience") or {}
     origin_field = data.get("originLoadingExperience") or {}

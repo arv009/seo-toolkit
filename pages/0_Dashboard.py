@@ -70,7 +70,9 @@ if site:
                     {"label": "Average CTR", "value": f"{cur['ctr']:.2%}", "note": n3, "tone": t3},
                     {"label": "Average position", "value": f"{cur['position']:.1f}", "note": n4, "tone": t4}])
         daily = cur["daily"]
-        if not daily.empty:
+        if not daily.empty and daily["clicks"].sum() == 0:
+            st.caption("No clicks in this period yet, so there's no daily clicks chart to show.")
+        elif not daily.empty:
             with ui.card():
                 st.html('<div class="tk-kpi-label">Daily clicks</div>')
                 st.line_chart(daily, x="date", y="clicks", color=ui.ORANGE, height=220, x_label="", y_label="")
@@ -112,6 +114,51 @@ if not saved.empty:
             if st.button("Open audit history", key=f"hist_{r.domain}", icon=":material/history:", type="tertiary"):
                 st.session_state["history_site"] = r.site
                 st.switch_page("pages/2_Site_Audit.py")
+
+# ---------------------------------------------------------------- download
+ui.section("Download this dashboard", "A PDF snapshot to send, or an Excel file with all the data behind it "
+           "(one sheet per section, ready for Google Sheets or Looker Studio).")
+with ui.card():
+    import dashboard_export as dx
+    dl_site = (clients.active() or {}).get("site") or (saved.iloc[-1].site if not saved.empty else None)
+    a, b, c = st.columns([2.4, 1, 1], vertical_alignment="bottom")
+    a.caption("Includes: " + ", ".join(
+        x for x, ok in (("Search Console (28 days)", site), ("rankings", site), ("site audit", dl_site),
+                        ("action plan", dl_site)) if ok) if (site or dl_site) else "nothing yet")
+    if b.button("Prepare PDF", icon=":material/picture_as_pdf:", width="stretch", disabled=not (site or dl_site)):
+        with st.spinner("Building the PDF..."):
+            import base64
+            import json
+            from datetime import date
+            from report_pdf import build_pdf
+            from seo_utils import _secret
+            data, _, notes = dx.collect(site, dl_site)
+            try:
+                brand = json.loads(_secret("REPORT_BRAND") or "{}")
+            except ValueError:
+                brand = {}
+            data.update(brand={**brand, "logo": base64.b64decode(brand["logo"]) if brand.get("logo") else None},
+                        client=clients.name_of(clients.active_id()) if clients.active_id() else
+                        clients.domain(dl_site or site),
+                        site=clients.domain(dl_site or site), period=f"Last 28 days, to {date.today():%b %d, %Y}",
+                        prepared_for="", summary="")
+            st.session_state["dash_pdf"] = (build_pdf(data), notes)
+    if c.button("Prepare Excel", icon=":material/table_view:", width="stretch", disabled=not (site or dl_site)):
+        with st.spinner("Collecting the data..."):
+            _, sheets, notes = dx.collect(site, dl_site)
+            st.session_state["dash_xlsx"] = (dx.excel(sheets) if sheets else None, notes)
+    for key, ext, mime in (("dash_pdf", "pdf", "application/pdf"),
+                           ("dash_xlsx", "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")):
+        if key in st.session_state:
+            blob, notes = st.session_state[key]
+            for n in notes:
+                st.caption(n)
+            if blob:
+                st.download_button(f"Download {ext.upper()}", blob, dx.filename(dl_site or site, ext), mime=mime,
+                                   type="primary", icon=":material/download:", key=f"dl_{key}")
+            else:
+                st.caption("There's no data to export yet.")
+    st.caption("For a branded client report with your own summary, use the Client Report page.")
 
 # ---------------------------------------------------------------- tools
 ui.section("All tools", "Technical SEO, search performance, keywords, content and AI search.")

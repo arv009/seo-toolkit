@@ -319,7 +319,9 @@ _HISTORY_TABLE = "history"
 # Keys that belong to each user. With sign-in on, these come only from the user's own saved settings,
 # never from the app secrets, so nobody uses the owner's keys by accident.
 USER_KEYS = {"ANTHROPIC_API_KEY", "GSC_SERVICE_ACCOUNT", "GSC_DEFAULT_SITE", "GSC_REFRESH_TOKEN", "GSC_ACCOUNT",
-             "BRAND_PROFILE", "CLIENTS", "ACTIVE_CLIENT", "REPORT_BRAND"}
+             "BRAND_PROFILE", "CLIENTS", "ACTIVE_CLIENT", "REPORT_BRAND",
+             "OPENAI_API_KEY", "PERPLEXITY_API_KEY", "GEMINI_API_KEY", "SERPAPI_API_KEY",
+             "OPENAI_MODEL", "PERPLEXITY_MODEL", "GEMINI_MODEL", "DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD"}
 # Settings that aren't secret: in local single-user mode these are also kept in data/local_settings.json so
 # clients and branding survive a restart. API keys and tokens never are.
 LOCAL_PERSISTED = {"BRAND_PROFILE", "CLIENTS", "ACTIVE_CLIENT", "REPORT_BRAND", "GSC_DEFAULT_SITE"}

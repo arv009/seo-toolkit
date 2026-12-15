@@ -256,6 +256,28 @@ def build_pdf(d: dict) -> bytes:
                       [[q, fmt_int(i), f"{p:.1f}", pg] for q, i, p, pg in g["quick_wins"]], [3.4, 1.3, 1.1, 3.6],
                       ["L", "R", "R", "L"])
 
+    # ---- rankings
+    rk = d.get("rankings")
+    if rk:
+        pdf.h2("Keyword rankings", f"{rk['total']} tracked keywords, Google's average position from Search Console "
+                                   f"(last 7 days compared with the 7 days before).")
+        pdf.kpis([("Top 3", str(rk["top3"]), "keywords", GOOD), ("Top 10", str(rk["top10"]), "page one", MUTED),
+                  ("Moved up", str(rk["up"]), "keywords", GOOD), ("Moved down", str(rk["down"]), "keywords",
+                                                                  BAD if rk["down"] else MUTED)])
+        pdf.table(["Keyword", "Position", "Change", "Clicks (28d)"],
+                  [[k, "-" if p is None else f"{p:.1f}",
+                    ("-" if c is None else f"{c:+.1f}", GOOD if (c or 0) > 0.5 else BAD if (c or 0) < -0.5 else MUTED),
+                    fmt_int(cl)] for k, p, c, cl in rk["rows"]], [5, 1.2, 1.2, 1.3])
+
+    # ---- action plan
+    ap_ = d.get("plan")
+    if ap_:
+        pdf.h2("Action plan", f"Priorities from {ap_['date']}. {ap_.get('summary', '')}".strip())
+        imp_col = {"High": BAD, "Medium": WARN, "Low": MUTED}
+        pdf.table(["Task", "Impact", "Effort", "Status"],
+                  [[f"{n}. {title}", (imp, imp_col.get(imp, INK)), eff, ("Done", GOOD) if done else ("To do", MUTED)]
+                   for n, (title, imp, eff, done) in enumerate(ap_["tasks"], 1)], [5.6, 1.1, 1.1, 1])
+
     # ---- site audit
     if a:
         sub = f"Crawl of {a['urls']:,} URL{'s' if a['urls'] != 1 else ''} on {a['date']}."
