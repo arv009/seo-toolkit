@@ -1,0 +1,9 @@
+streamlit>=1.51
+requests
+beautifulsoup4
+lxml
+pandas
+numpy
+scikit-learn
+openpyxl
+google-auth
