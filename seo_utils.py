@@ -182,7 +182,7 @@ def analyze_html(html: str, url: str) -> dict:
 
 # ---------------------------------------------------------------- scoring
 PASS, WARN, FAIL = "pass", "warn", "fail"
-ICONS = {PASS: "✅", WARN: "⚠️", FAIL: "❌"}
+ICONS = {PASS: "Passed", WARN: "Warning", FAIL: "Error"}
 
 
 def run_checks(data: dict, final_url: str, status_code: int) -> list[dict]:

@@ -8,10 +8,11 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-st.set_page_config(page_title="Search Console Insights", page_icon="📈", layout="wide")
-st.title("📈 Search Console Insights")
-st.caption("Find quick wins in your Google Search Console data: striking-distance keywords, low-CTR results, "
-           "zero-click queries, keyword cannibalization, and queries or pages gaining or losing clicks.")
+import ui
+
+ui.header("Search Console", "Find quick wins in your Google Search Console data: striking-distance keywords, "
+          "low-CTR results, zero-click queries, keyword cannibalization, and queries or pages gaining or "
+          "losing clicks.", eyebrow="Search performance")
 
 # Rough industry-average organic CTR by position, used to flag results that under-perform.
 EXPECTED_CTR = {1: 0.28, 2: 0.15, 3: 0.10, 4: 0.07, 5: 0.05, 6: 0.04, 7: 0.03, 8: 0.025, 9: 0.02, 10: 0.018}
@@ -245,8 +246,7 @@ if "gsc" not in st.session_state:
 
 df, label = st.session_state["gsc"]
 extra = st.session_state.get("gsc_extra", {"query": None, "page": None, "qp": None})
-st.divider()
-st.subheader(f"Results: {label}")
+ui.section("Results", label)
 has_prev = "prev_clicks" in df
 
 tot_clicks, tot_imp = df["clicks"].sum(), df["impressions"].sum()
@@ -259,8 +259,8 @@ c[2].metric("Avg CTR", f"{(tot_clicks / tot_imp if tot_imp else 0):.2%}")
 wpos = (df["position"] * df["impressions"]).sum() / tot_imp if tot_imp else 0
 c[3].metric("Avg position (weighted)", f"{wpos:.1f}")
 
-tabs = st.tabs(["🎯 Striking distance", "📉 Low CTR", "🚫 Zero clicks", "⚔️ Cannibalization",
-                "↕️ Winners & losers", "🏆 Top performers", "📄 All data"])
+tabs = st.tabs(["Striking distance", "Low CTR", "Zero clicks", "Cannibalization",
+                "Winners & losers", "Top performers", "All data"])
 
 with tabs[0]:
     st.write("Rows ranking just off the top spots. A content refresh, better internal links or a few "
@@ -314,7 +314,7 @@ with tabs[2]:
 
     for title, tbl, fname in [("Queries with 0 clicks", zero_clicks(q_tab, "query"), "zero_click_queries.csv"),
                               ("Pages with 0 clicks", zero_clicks(p_tab, "page"), "zero_click_pages.csv")]:
-        st.markdown(f"#### {title}")
+        ui.section(title)
         if tbl is None:
             st.info(f"Upload {'Queries.csv' if 'Quer' in title else 'Pages.csv'} (or the full ZIP) to see this table.")
         elif tbl.empty:
@@ -325,7 +325,7 @@ with tabs[2]:
                          column_config={"likely_cause": st.column_config.TextColumn(width="large")})
             st.download_button("Download CSV", tbl.to_csv(index=False), fname, key=f"dl_{fname}")
 
-    st.markdown("#### Zero-click queries for one page")
+    ui.section("Zero-click queries for one page")
     qp = extra.get("qp")
     if qp is None:
         st.info("This view needs query + page data together, which CSV exports don't include. "
@@ -375,9 +375,9 @@ with tabs[3]:
             detail = top[top["query"].isin(flagged.index)].copy()
             # Suggested owner: most clicks, then best position.
             detail = detail.sort_values(["query", "clicks", "position"], ascending=[True, False, True])
-            detail["role"] = np.where(detail.groupby("query").cumcount() == 0, "✅ Suggested owner", "Competing")
+            detail["role"] = np.where(detail.groupby("query").cumcount() == 0, "Suggested owner", "Competing")
             detail["click_share"] = detail["clicks"] / detail.groupby("query")["clicks"].transform("sum").replace(0, np.nan)
-            owners = detail[detail["role"] != "Competing"].set_index("query")
+            owners = detail[detail["role"] == "Suggested owner"].set_index("query")
             summary = flagged.join(owners[["page", "click_share"]]).rename(
                 columns={"page": "suggested_owner", "click_share": "owner_click_share"}).reset_index()
             summary = summary.sort_values("total_clicks", ascending=False)
@@ -391,13 +391,13 @@ with tabs[3]:
                                   "suggested_owner", "owner_click_share"]],
                          width="stretch", hide_index=True, column_config={"owner_click_share": PCT})
 
-            st.markdown("#### Compare pages for a query")
+            ui.section("Compare pages for a query")
             q = st.selectbox("Query", summary["query"])
             rows = detail[detail["query"] == q]
             cols = st.columns(min(len(rows), 4))
             for col, (_, r) in zip(cols, rows.head(4).iterrows()):
-                with col, st.container(border=True):
-                    st.markdown(f"**{r['role']}**")
+                with col, ui.card():
+                    st.html(ui.badge(r["role"], "good" if r["role"] == "Suggested owner" else "neutral"))
                     st.caption(r["page"])
                     st.metric("Clicks", f"{r['clicks']:,.0f}",
                               f"{r['click_share']:.0%} of clicks" if pd.notna(r["click_share"]) else None,
@@ -407,7 +407,7 @@ with tabs[3]:
             if len(rows) > 4:
                 st.caption(f"+{len(rows) - 4} more pages in the table below.")
 
-            st.markdown("#### All competing pages")
+            ui.section("All competing pages")
             out = detail[["query", "role", "page", "clicks", "click_share", "impressions", "position"]]
             st.dataframe(out, width="stretch", hide_index=True, column_config={"click_share": PCT})
             st.download_button("Download CSV", out.to_csv(index=False), "cannibalization.csv")
@@ -423,16 +423,16 @@ with tabs[4]:
         cols = ["key", "prev_clicks", "clicks", "click_change"] + (["position_change"] if "position_change" in ch else [])
         a, b = st.columns(2)
         with a:
-            st.markdown("**📉 Biggest losers**")
+            ui.section("Biggest losers")
             st.dataframe(ch.nsmallest(25, "click_change")[cols], width="stretch", hide_index=True)
         with b:
-            st.markdown("**📈 Biggest winners**")
+            ui.section("Biggest winners")
             st.dataframe(ch.nlargest(25, "click_change")[cols], width="stretch", hide_index=True)
         st.caption("Position change: positive means it moved up the rankings.")
 
 with tabs[5]:
     top20 = df.nlargest(20, "clicks")
-    st.bar_chart(top20, x="key", y="clicks", horizontal=True, sort="-clicks")
+    st.bar_chart(top20, x="key", y="clicks", horizontal=True, sort="-clicks", color=ui.ORANGE)
 
 with tabs[6]:
     st.dataframe(df, width="stretch", hide_index=True, column_config={"ctr": PCT})

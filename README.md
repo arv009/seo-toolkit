@@ -1,16 +1,16 @@
-# 🔎 SEO Toolkit
+# SEO Toolkit
 
 A Streamlit web app with seven SEO tools for day-to-day digital marketing work.
 
 | Page | What it does |
 |---|---|
-| 📝 On-Page Checker | Scores one URL (0–100) on title, meta description, H1/H2s, word count, alt text, canonical, robots, viewport, Open Graph, schema and internal links. Optional target-keyword check and a Google preview. |
-| 🕷️ Site Audit (SEO Spider) | Screaming Frog-style crawl of a whole site (multi-threaded, respects robots.txt). Gives a health score and a prioritised issue list (High / Medium / Low), each with affected URLs and how to fix it. See the checks below. Tabs for all pages, all links (with anchor text and status), charts, and a full **Excel report** with one sheet per issue. |
-| ⚡ PageSpeed Monitor | Runs Google PageSpeed Insights for mobile/desktop: category scores, lab metrics, real-user Core Web Vitals (LCP, INP, CLS) and top opportunities. Every run is saved (to Supabase, or `data/` locally) and charted. |
-| 📈 Search Console | Upload a GSC export (ZIP/CSVs), or connect with a service account. Tabs: striking distance (positions 8–20), low CTR, **zero clicks** (queries and pages with impressions but no clicks, with a likely cause and a per-page view), **cannibalization** (queries where 2+ of your pages rank in the top 20 and split the clicks, with a suggested owner page), winners & losers, top performers. Includes sample data. |
-| 🧩 Keyword Clusterer | Paste or upload keywords (with volume) and get topic clusters, search intent, suggested page type, and optional mapping to your existing URLs. |
-| 🏷️ Schema & Meta | Form-based JSON-LD generator (Article, LocalBusiness, Product, Organization, FAQ, Breadcrumb, Event) plus meta, Open Graph and Twitter tags, with a SERP and social preview. |
-| 🤖 AI Visibility | Enter your brand, up to 4 competitors and a list of prompts. For each prompt and platform (ChatGPT, Claude, Gemini, Perplexity) tick which brands the answer cited. Shows citation rate per platform, share of voice, lost prompts (a competitor was cited, you weren't) and a trend chart. Audits are saved (to Supabase, or `data/` locally). |
+| On-Page Checker | Scores one URL (0–100) on title, meta description, H1/H2s, word count, alt text, canonical, robots, viewport, Open Graph, schema and internal links. Optional target-keyword check and a Google preview. |
+| Site Audit | Screaming Frog-style crawl of a whole site (multi-threaded, respects robots.txt). Gives a health score and a prioritised issue list (High / Medium / Low), each with affected URLs and how to fix it. See the checks below. Tabs for all pages, all links (with anchor text and status), charts, and a full **Excel report** with one sheet per issue. |
+| PageSpeed Monitor | Runs Google PageSpeed Insights for mobile/desktop: category scores, lab metrics, real-user Core Web Vitals (LCP, INP, CLS) and top opportunities. Every run is saved (to Supabase, or `data/` locally) and charted. |
+| Search Console | Upload a GSC export (ZIP/CSVs), or connect with a service account. Tabs: striking distance (positions 8–20), low CTR, **zero clicks** (queries and pages with impressions but no clicks, with a likely cause and a per-page view), **cannibalization** (queries where 2+ of your pages rank in the top 20 and split the clicks, with a suggested owner page), winners & losers, top performers. Includes sample data. |
+| Keyword Clusterer | Paste or upload keywords (with volume) and get topic clusters, search intent, suggested page type, and optional mapping to your existing URLs. |
+| Schema & Meta | Form-based JSON-LD generator (Article, LocalBusiness, Product, Organization, FAQ, Breadcrumb, Event) plus meta, Open Graph and Twitter tags, with a SERP and social preview. |
+| AI Visibility | Enter your brand, up to 4 competitors and a list of prompts. For each prompt and platform (ChatGPT, Claude, Gemini, Perplexity) tick which brands the answer cited. Shows citation rate per platform, share of voice, lost prompts (a competitor was cited, you weren't) and a trend chart. Audits are saved (to Supabase, or `data/` locally). |
 
 ### Site Audit checks
 
@@ -62,10 +62,21 @@ PageSpeed and AI Visibility history is stored in the Supabase project **seo-tool
 ## Files
 
 ```
-Home.py                 landing page
+Home.py                 entry point: page setup, theme and the grouped sidebar navigation
+ui.py                   design system: CSS theme, page headers, cards, KPI cards, gauges, donuts, badges,
+                        and the list of tools shown in the sidebar and on the dashboard
+pages/0_Dashboard.py    home page: search bar that starts an audit, page check or speed test
+pages/1–7_*.py          one file per tool
 seo_utils.py            shared fetching, HTML analysis, scoring and history storage (Supabase or CSV)
 site_audit.py           site audit crawler and issue rules
-pages/                  one file per tool
+assets/                 logo and icon (SVG)
+.streamlit/             theme config, and secrets.toml.example (copy to secrets.toml; never committed)
 data/                   local history when Supabase isn't configured (not committed)
-.streamlit/              theme, and secrets.toml.example (copy to secrets.toml; never committed)
 ```
+
+## Design
+
+Clean SaaS dashboard look: white cards on a light grey canvas, one orange accent (`#F26B1D`), Inter font,
+line icons in the sidebar, and no emojis. To change the brand color or fonts, edit the constants at the top
+of `ui.py` and `primaryColor` in `.streamlit/config.toml`. To add a tool, add a page file and one line to
+`ui.TOOLS`; it then appears in the sidebar and on the dashboard.

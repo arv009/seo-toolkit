@@ -216,7 +216,7 @@ def crawl_site(start: str, max_pages: int = 100, workers: int = 5, delay: float 
 # ---------------------------------------------------------------- issue rules
 HIGH, MEDIUM, LOW = "High", "Medium", "Low"
 PRIORITY_ORDER = {HIGH: 0, MEDIUM: 1, LOW: 2}
-PRIORITY_ICON = {HIGH: "🔴", MEDIUM: "🟠", LOW: "🟡"}
+PRIORITY_ICON = {HIGH: "High", MEDIUM: "Medium", LOW: "Low"}
 
 
 def _num_status(s):

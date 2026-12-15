@@ -8,10 +8,11 @@ from sklearn.cluster import AgglomerativeClustering
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
-st.set_page_config(page_title="Keyword Clusterer", page_icon="🧩", layout="wide")
-st.title("🧩 Keyword Clusterer")
-st.caption("Group keywords into topics so that one page targets one cluster. "
-           "Tags search intent and maps each cluster to an existing URL, or flags it as a new page to create.")
+import ui
+
+ui.header("Keyword Clusterer", "Group keywords into topics so that one page targets one cluster. Tags search "
+          "intent and maps each cluster to an existing URL, or flags it as a new page to create.",
+          eyebrow="Keywords & content")
 
 INTENT_RULES = [
     ("Transactional", r"\b(buy|price|pricing|cost|cheap|deal|discount|coupon|order|hire|quote|for sale|near me|shop|subscription)\b"),
@@ -122,7 +123,7 @@ def map_to_urls(clusters: pd.DataFrame, kw: pd.DataFrame, urls: list[str], min_s
                             vec.transform([slug_words(u) for u in urls]))
     best = sim.argmax(axis=1)
     clusters = clusters.copy()
-    clusters["best_url"] = [urls[i] if sim[r, i] >= min_sim else "➕ New page needed" for r, i in enumerate(best)]
+    clusters["best_url"] = [urls[i] if sim[r, i] >= min_sim else "New page needed" for r, i in enumerate(best)]
     clusters["match_score"] = [round(sim[r, i], 2) for r, i in enumerate(best)]
     return clusters
 
@@ -182,6 +183,6 @@ if text.strip() or file is not None:
         st.download_button("Download mapping (CSV)", view.to_csv(index=False), "keyword_mapping.csv")
     with t3:
         mix = kw.groupby("intent").agg(keywords=("keyword", "count"), volume=("volume", "sum")).reset_index()
-        st.bar_chart(mix, x="intent", y="keywords")
+        st.bar_chart(mix, x="intent", y="keywords", color=ui.ORANGE)
         st.caption("Intent comes from keyword patterns (e.g. *how/what* → informational, *best/vs* → commercial, "
                    "*buy/price* → transactional). Check the search results for important terms.")

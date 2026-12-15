@@ -2,16 +2,19 @@ import pandas as pd
 import requests
 import streamlit as st
 
-from seo_utils import ICONS, analyze_html, fetch, normalize_url, run_checks, score
+import ui
+from seo_utils import analyze_html, fetch, normalize_url, run_checks, score
 
-st.set_page_config(page_title="On-Page SEO Checker", page_icon="📝", layout="wide")
-st.title("📝 On-Page SEO Checker")
-st.caption("Paste a URL to score its on-page SEO and get a fix list.")
+ui.header("On-Page Checker", "Score a single page on the on-page factors that matter for rankings, "
+          "and get a prioritised list of fixes.", eyebrow="Site analysis")
 
+auto_url = st.session_state.pop("autorun_url", "")
 with st.form("check_form"):
-    url_in = st.text_input("Page URL", placeholder="https://example.com/blog/my-post")
-    keyword = st.text_input("Target keyword (optional)", placeholder="e.g. running shoes for flat feet")
-    go = st.form_submit_button("Check page", type="primary")
+    c1, c2, c3 = st.columns([4, 3, 1.5], vertical_alignment="bottom")
+    url_in = c1.text_input("Page URL", value=auto_url, placeholder="https://example.com/blog/my-post")
+    keyword = c2.text_input("Target keyword (optional)", placeholder="e.g. running shoes for flat feet")
+    go = c3.form_submit_button("Check page", type="primary", width="stretch")
+go = go or bool(auto_url)
 
 if go:
     url = normalize_url(url_in)
@@ -57,12 +60,20 @@ if "onpage" in st.session_state:
     fails = sum(c["status"] == "fail" for c in checks)
     warns = sum(c["status"] == "warn" for c in checks)
 
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("SEO score", f"{total}/100")
-    c2.metric("Critical issues", fails)
-    c3.metric("Warnings", warns)
-    c4.metric("Words", f"{data['word_count']:,}")
-    st.progress(total / 100)
+    passed = sum(c["status"] == "pass" for c in checks)
+    with ui.card():
+        g, k = st.columns([1, 3], vertical_alignment="center")
+        with g:
+            ui.gauge(total, "On-page SEO score")
+        with k:
+            st.html(f'<div class="tk-row-detail" style="margin-bottom:8px">{ui.esc(final_url)}</div>')
+            ui.kpi_row([
+                {"label": "Errors", "value": fails, "tone": "bad", "note": "Fix these first"},
+                {"label": "Warnings", "value": warns, "tone": "warn", "note": "Worth improving"},
+                {"label": "Passed", "value": passed, "tone": "good", "note": f"of {len(checks)} checks"},
+                {"label": "Words", "value": f"{data['word_count']:,}", "tone": "info",
+                 "note": f"HTTP {status_code}"},
+            ])
     if history:
         chain = " → ".join([h.url for h in history] + [final_url])
         st.info(f"Redirected: {chain}")
@@ -71,11 +82,16 @@ if "onpage" in st.session_state:
 
     with tab1:
         order = {"fail": 0, "warn": 1, "pass": 2}
-        for c in sorted(checks, key=lambda c: order[c["status"]]):
-            with st.container(border=True):
-                st.markdown(f"{ICONS[c['status']]} **{c['check']}** — {c['detail']}")
-                if c["tip"] and c["status"] != "pass":
-                    st.caption(f"💡 {c['tip']}")
+        show = st.segmented_control("Show", ["All", "Errors", "Warnings", "Passed"], default="All",
+                                    label_visibility="collapsed")
+        keep = {"All": {"fail", "warn", "pass"}, "Errors": {"fail"}, "Warnings": {"warn"},
+                "Passed": {"pass"}}[show or "All"]
+        rows = [{"status": c["status"], "title": c["check"], "detail": c["detail"], "tip": c["tip"]}
+                for c in sorted(checks, key=lambda c: order[c["status"]]) if c["status"] in keep]
+        if rows:
+            ui.check_rows(rows)
+        else:
+            st.info("Nothing in this group.")
         df = pd.DataFrame(checks)
         st.download_button("Download checklist (CSV)", df.to_csv(index=False), "onpage_checklist.csv")
 
@@ -84,7 +100,8 @@ if "onpage" in st.session_state:
             for lvl, text in data["headings"]:
                 indent = (int(lvl[1]) - 1) * 24
                 st.markdown(
-                    f"<div style='margin-left:{indent}px'><code>{lvl}</code> {text}</div>",
+                    f"<div style='margin-left:{indent}px;padding:3px 0'>{ui.badge(lvl, 'accent')} "
+                    f"{ui.esc(text)}</div>",
                     unsafe_allow_html=True,
                 )
         else:
@@ -93,11 +110,10 @@ if "onpage" in st.session_state:
     with tab3:
         a, b = st.columns(2)
         with a:
-            st.subheader(f"Images missing alt ({len(data['images_missing_alt'])})")
+            ui.section(f"Images missing alt text ({len(data['images_missing_alt'])})")
             st.dataframe(pd.DataFrame({"src": data["images_missing_alt"]}), width="stretch")
         with b:
-            st.subheader("Links")
-            st.write(f"Internal: **{len(data['internal_links'])}** · External: **{len(data['external_links'])}**")
+            ui.section("Links", f"{len(data['internal_links'])} internal · {len(data['external_links'])} external")
             st.dataframe(
                 pd.DataFrame(
                     [("internal", l) for l in data["internal_links"]]

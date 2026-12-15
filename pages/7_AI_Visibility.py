@@ -4,13 +4,12 @@ from datetime import date, datetime
 import pandas as pd
 import streamlit as st
 
+import ui
 from seo_utils import append_history, history_location, load_history
 
-st.set_page_config(page_title="AI Visibility Tracker", page_icon="🤖", layout="wide")
-st.title("🤖 AI Visibility Tracker")
-st.caption("Track how often AI assistants cite your brand compared with competitors. Run each prompt in "
-           "ChatGPT, Claude, Gemini and Perplexity, tick which brands the answer mentioned, then save the audit "
-           "to follow the trend over time.")
+ui.header("AI Visibility", "Track how often AI assistants mention your brand compared with competitors. Run each "
+          "prompt in ChatGPT, Claude, Gemini and Perplexity, tick which brands the answer cited, then save the "
+          "audit to follow the trend over time.", eyebrow="AI search")
 
 PLATFORMS = ["ChatGPT", "Claude", "Gemini", "Perplexity"]
 HISTORY_FILE = "ai_visibility_history.csv"
@@ -28,9 +27,9 @@ if not hist.empty:
         "prompts": list(dict.fromkeys(latest["prompt"])),
     }
 
-tab_audit, tab_trend = st.tabs(["📝 New audit", "📈 History & trends"])
+tab_audit, tab_trend = st.tabs(["New audit", "History & trends"])
 if "ai_saved" in st.session_state:
-    st.toast(st.session_state.pop("ai_saved"), icon="✅")
+    st.toast(st.session_state.pop("ai_saved"), icon=":material/check_circle:")
 
 # ================================================================ HISTORY
 # Rendered before the audit tab because that tab stops early until the form is filled in.
@@ -50,10 +49,10 @@ with tab_trend:
             t = (hist[hist["entity"] == who].groupby(["audit_date", "platform"])["cited"].mean()
                  .unstack("platform"))
             t["All platforms"] = hist[hist["entity"] == who].groupby("audit_date")["cited"].mean()
-            st.markdown(f"**{who}: citation rate over time**")
+            ui.section(f"{who}: citation rate over time")
         else:
             t = hist.groupby(["audit_date", "entity"])["cited"].mean().unstack("entity")
-            st.markdown("**Citation rate over time, all platforms**")
+            ui.section("Citation rate over time, all platforms")
         st.line_chart(t, y_label="citation rate")
 
         audits = (hist.groupby(["audit_id", "audit_date"])
@@ -61,14 +60,14 @@ with tab_trend:
                   .reset_index().sort_values("audit_date", ascending=False))
         brand_rate = hist[hist["role"] == "brand"].groupby("audit_id")["cited"].mean().rename("your_citation_rate")
         audits = audits.join(brand_rate, on="audit_id")
-        st.markdown("**Saved audits**")
+        ui.section("Saved audits")
         st.dataframe(audits, hide_index=True, width="stretch", column_config={"your_citation_rate": PCT})
         st.download_button("Download full history (CSV)", hist.to_csv(index=False), HISTORY_FILE)
         st.caption(f"Saved in: {history_location(HISTORY_FILE)}")
 
 # ================================================================ NEW AUDIT
 with tab_audit:
-    st.subheader("1. Brands and prompts")
+    ui.section("1. Brands and prompts")
     if last:
         st.caption("Pre-filled from your last saved audit.")
     c1, c2 = st.columns([1, 2])
@@ -93,7 +92,7 @@ with tab_audit:
         st.stop()
 
     brands = [brand] + competitors
-    st.subheader("2. Tick the brands each answer cited")
+    ui.section("2. Tick the brands each answer cited")
     st.caption("One row per prompt and platform. Tick a brand if the AI's answer mentioned or recommended it.")
 
     grid = pd.DataFrame([{"prompt": p, "platform": pl, **{b: False for b in brands}}
@@ -104,10 +103,10 @@ with tab_audit:
         grid, key=f"grid_{sig}", hide_index=True, width="stretch", disabled=["prompt", "platform"],
         height=min(38 + 35 * len(grid), 600),
         column_config={"prompt": st.column_config.TextColumn(width="medium"),
-                       **{b: st.column_config.CheckboxColumn(("⭐ " if b == brand else "") + b) for b in brands}})
+                       **{b: st.column_config.CheckboxColumn(b + (" (you)" if b == brand else "")) for b in brands}})
 
     # ---------- results
-    st.subheader("3. Results")
+    ui.section("3. Results")
     long = edited.melt(id_vars=["prompt", "platform"], value_vars=brands, var_name="entity", value_name="cited")
     long["cited"] = long["cited"].astype(bool)
 
@@ -122,23 +121,23 @@ with tab_audit:
 
     a, b = st.columns([3, 2])
     with a:
-        st.markdown("**Citation rate by platform**")
+        ui.section("Citation rate by platform")
         chart = rate.reset_index().melt(id_vars="platform", var_name="brand", value_name="citation_rate")
         st.bar_chart(chart, x="platform", y="citation_rate", color="brand", stack=False)
     with b:
-        st.markdown("**Share of voice** (all citations)")
+        ui.section("Share of voice", "all citations")
         sov = long[long["cited"]].groupby("entity").size().reindex(brands, fill_value=0)
         total = sov.sum()
         sov_df = pd.DataFrame({"brand": sov.index, "citations": sov.values,
                                "share": (sov / total).values if total else 0.0})
         st.dataframe(sov_df, hide_index=True, width="stretch", column_config={"share": PCT})
 
-    st.markdown("**Citation rate table**")
+    ui.section("Citation rate table")
     st.dataframe(rate.reset_index(), hide_index=True, width="stretch",
                  column_config={b: PCT for b in brands})
 
     # ---------- lost prompts
-    st.markdown("#### 🔻 Lost prompts")
+    ui.section("Lost prompts")
     st.caption("Answers where a competitor was cited and you weren't: the content gaps to work on first.")
     wide = edited.copy()
     lost = wide[~wide[brand] & wide[competitors].any(axis=1)] if competitors else wide.iloc[0:0]
@@ -156,7 +155,7 @@ with tab_audit:
 
     # ---------- save
     st.divider()
-    if st.button("💾 Save this audit", type="primary"):
+    if st.button("Save this audit", type="primary", icon=":material/save:"):
         audit_id = datetime.now().strftime("%Y%m%d-%H%M%S")
         role = {b: ("brand" if b == brand else "competitor") for b in brands}
         rows = [{"audit_id": audit_id, "audit_date": audit_date.isoformat(), "prompt": r.prompt,

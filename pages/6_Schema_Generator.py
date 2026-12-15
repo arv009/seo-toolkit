@@ -3,9 +3,10 @@ import json
 
 import streamlit as st
 
-st.set_page_config(page_title="Schema & Meta Generator", page_icon="🏷️", layout="wide")
-st.title("🏷️ Schema & Meta Tag Generator")
-st.caption("Fill in the form to get ready-to-paste JSON-LD structured data and meta tags.")
+import ui
+
+ui.header("Schema & Meta Tags", "Fill in the form to get ready-to-paste JSON-LD structured data and meta tags, "
+          "with a live preview of how the page looks in Google and on social media.", eyebrow="Keywords & content")
 
 
 def prune(obj):
@@ -31,8 +32,14 @@ def to_script(data: dict) -> str:
 
 def counter(label, value, lo, hi):
     n = len(value)
-    icon = "✅" if lo <= n <= hi else ("⚠️" if n else "—")
-    st.caption(f"{icon} {label}: {n} characters (aim for {lo}–{hi})")
+    if not n:
+        verdict = ui.badge("Empty", "neutral")
+    elif lo <= n <= hi:
+        verdict = ui.badge("Good length", "good")
+    else:
+        verdict = ui.badge("Too long" if n > hi else "Too short", "warn")
+    st.html(f'<div class="tk-row-detail">{verdict} &nbsp;{ui.esc(label)}: {n} characters '
+            f'(aim for {lo}–{hi})</div>')
 
 
 tab_schema, tab_meta = st.tabs(["JSON-LD schema", "Meta tags & SERP preview"])
@@ -180,7 +187,7 @@ with tab_schema:
 
     st.divider()
     code = to_script(data)
-    st.subheader("Your JSON-LD")
+    ui.section("Your JSON-LD")
     st.code(code, language="html")
     st.download_button("Download .html snippet", code, "schema.html")
     st.caption("Paste it into the page's `<head>` or body, then validate it with Google's Rich Results Test "
@@ -227,10 +234,10 @@ with tab_meta:
 
     a, b = st.columns(2)
     with a:
-        st.subheader("Meta tags")
+        ui.section("Meta tags")
         st.code(meta_code.strip(), language="html")
     with b:
-        st.subheader("Google preview")
+        ui.section("Google preview")
         t_show = title if len(title) <= 60 else title[:57] + "…"
         d_show = desc if len(desc) <= 160 else desc[:157] + "…"
         st.markdown(
@@ -241,7 +248,7 @@ with tab_meta:
             <div style="color:#4d5156;font-size:14px;line-height:1.58">{e(d_show or "Your meta description appears here.")}</div></div>""",
             unsafe_allow_html=True)
         if image:
-            st.subheader("Social card preview")
+            ui.section("Social card preview")
             st.markdown(
                 f"""<div style="font-family:Arial,sans-serif;border:1px solid #ddd;border-radius:8px;overflow:hidden;max-width:500px;background:#fff">
                 <img src="{e(image)}" style="width:100%;aspect-ratio:1.91/1;object-fit:cover;display:block">

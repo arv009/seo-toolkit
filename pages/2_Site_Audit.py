@@ -4,28 +4,31 @@ import time
 import pandas as pd
 import streamlit as st
 
+import ui
 from seo_utils import normalize_url
-from site_audit import PRIORITY_ICON, PRIORITY_ORDER, crawl_site, find_issues, health_score
+from site_audit import PRIORITY_ORDER, crawl_site, find_issues, health_score
 
-st.set_page_config(page_title="Site Audit", page_icon="🕷️", layout="wide")
-st.title("🕷️ Site Audit (SEO Spider)")
-st.caption("Crawls a whole website like Screaming Frog and lists everything to fix: broken links, redirects, "
-           "missing or duplicate titles, meta descriptions and H1s, canonicals, noindex, thin or duplicate content, "
-           "images, URLs, mobile, speed, structured data and sitemap problems.")
+ui.header("Site Audit", "Crawl a whole website and find everything holding it back: broken links, redirects, "
+          "missing or duplicate titles, meta descriptions and H1s, canonicals, indexing, content, images, "
+          "speed, structured data and sitemap problems.", eyebrow="Site analysis")
 
+auto_url = st.session_state.pop("autorun_url", "")
 with st.form("crawl_form"):
-    start_in = st.text_input("Website to audit", placeholder="https://example.com")
-    c1, c2, c3 = st.columns(3)
-    max_pages = c1.slider("Max URLs to crawl", 10, 2000, 200, step=10)
-    workers = c2.slider("Parallel requests", 1, 10, 5,
-                        help="More is faster but puts more load on the site. Use 1–3 for small or fragile sites.")
-    delay = c3.slider("Delay per request (sec)", 0.0, 2.0, 0.0, step=0.1)
-    c4, c5, c6 = st.columns(3)
-    respect_robots = c4.checkbox("Respect robots.txt", value=True)
-    check_external = c5.checkbox("Check external links", value=False,
-                                 help="Checks up to 500 outbound links for 4xx/5xx errors.")
-    check_images = c6.checkbox("Check images", value=False, help="Checks up to 500 image files for errors.")
-    go = st.form_submit_button("Start audit", type="primary")
+    c0, cb = st.columns([5, 1.5], vertical_alignment="bottom")
+    start_in = c0.text_input("Website to audit", value=auto_url, placeholder="https://example.com")
+    go = cb.form_submit_button("Start audit", type="primary", width="stretch")
+    with st.expander("Crawl settings"):
+        c1, c2, c3 = st.columns(3)
+        max_pages = c1.slider("Max URLs to crawl", 10, 2000, 200, step=10)
+        workers = c2.slider("Parallel requests", 1, 10, 5,
+                            help="More is faster but puts more load on the site. Use 1–3 for small or fragile sites.")
+        delay = c3.slider("Delay per request (sec)", 0.0, 2.0, 0.0, step=0.1)
+        c4, c5, c6 = st.columns(3)
+        respect_robots = c4.checkbox("Respect robots.txt", value=True)
+        check_external = c5.checkbox("Check external links", value=False,
+                                     help="Checks up to 500 outbound links for 4xx/5xx errors.")
+        check_images = c6.checkbox("Check images", value=False, help="Checks up to 500 image files for errors.")
+go = go or bool(auto_url)
 
 if go:
     start = normalize_url(start_in)
@@ -48,29 +51,46 @@ html = pages[(pages["status"] == 200) & pages["is_html"].fillna(False).astype(bo
 counts = {p: sum(1 for i in issues if i["priority"] == p) for p in PRIORITY_ORDER}
 
 # ---------------------------------------------------------------- summary
-st.divider()
-st.subheader(f"Audit: {start}")
-m = st.columns(6)
-m[0].metric("Health score", f"{health_score(res, issues)}/100",
-            help="Share of HTML pages with no high-priority issue.")
-m[1].metric("URLs crawled", f"{len(pages[~pages['external']]):,}")
-m[2].metric("Indexable pages", f"{int((~html.get('noindex', pd.Series(dtype=bool)).fillna(False)).sum()):,}")
-m[3].metric("🔴 High", counts["High"], help="Number of different high-priority issue types found")
-m[4].metric("🟠 Medium", counts["Medium"])
-m[5].metric("🟡 Low", counts["Low"])
-st.caption(f"Crawled in {res.seconds:.0f}s. "
-           + (f"{res.remaining:,} more URLs were found but not crawled; raise the limit to audit the whole site."
-              if res.remaining else "Every URL found was crawled."))
+internal_urls = pages[~pages["external"]]
+status_s = internal_urls["status"].astype(str)
+n_blocked = int((status_s == "Blocked by robots.txt").sum())
+n_broken = int(status_s.str.match(r"^[45]\d\d$").sum() + status_s.str.startswith("Error").sum())
+n_redirect = int((internal_urls.get("redirect_hops", pd.Series(dtype=float)).fillna(0) > 0).sum())
+n_healthy = max(len(internal_urls) - n_blocked - n_broken - n_redirect, 0)
+urls_by = {p: sum(i["urls"] for i in issues if i["priority"] == p) for p in PRIORITY_ORDER}
+
+ui.section(f"Audit results for {start}",
+           f"Crawled {len(internal_urls):,} URLs in {res.seconds:.0f}s. "
+           + (f"{res.remaining:,} more URLs were found but not crawled; raise the limit in Crawl settings to "
+              "audit the whole site." if res.remaining else "Every URL found was crawled."))
+c_score, c_pages, c_issues = st.columns([1, 1.5, 1.5])
+with c_score, ui.card(height=260):
+    st.html('<div class="tk-kpi-label">Site health</div>')
+    ui.gauge(health_score(res, issues), "Pages without high-priority issues", suffix="")
+with c_pages, ui.card(height=260):
+    st.html('<div class="tk-kpi-label" style="margin-bottom:10px">Crawled pages</div>')
+    ui.donut([("Healthy", n_healthy, "good"), ("Broken", n_broken, "bad"),
+              ("Redirects", n_redirect, "warn"), ("Blocked", n_blocked, "neutral")],
+             center=f"{len(internal_urls):,}", center_label="URLs", size=120)
+with c_issues, ui.card(height=260):
+    st.html('<div class="tk-kpi-label" style="margin-bottom:12px">Issues found</div>'
+            + "".join(
+                f'<div class="tk-row" style="padding:9px 0"><div style="min-width:96px">'
+                f'{ui.badge(label, tone)}</div><div style="flex:1;white-space:nowrap">'
+                f'<b style="font-size:1.25rem">{counts[p]}</b> <span class="tk-row-detail">types</span></div>'
+                f'<div class="tk-row-detail" style="white-space:nowrap">{urls_by[p]:,} rows</div></div>'
+                for p, label, tone in [("High", "Errors", "bad"), ("Medium", "Warnings", "warn"),
+                                       ("Low", "Notices", "info")]))
 
 tab_issues, tab_pages, tab_links, tab_overview, tab_export = st.tabs(
-    ["🚨 Issues", "📄 All pages", "🔗 Links", "📊 Overview", "⬇️ Export"])
+    ["Issues", "All pages", "Links", "Overview", "Export"])
 
 # ---------------------------------------------------------------- issues
 with tab_issues:
     if not issues:
         st.success("No issues found. Nice work!")
     else:
-        summary = pd.DataFrame([{"priority": f"{PRIORITY_ICON[i['priority']]} {i['priority']}",
+        summary = pd.DataFrame([{"priority": i["priority"],
                                  "issue": i["issue"], "category": i["category"], "urls": i["urls"],
                                  "% of pages": i["urls"] / max(len(html), 1)} for i in issues])
         f1, f2 = st.columns(2)
@@ -80,23 +100,26 @@ with tab_issues:
         if cats:
             mask &= summary["category"].isin(cats)
         if pris:
-            mask &= summary["priority"].str.split(" ").str[1].isin(pris)
+            mask &= summary["priority"].isin(pris)
         view = summary[mask]
         st.dataframe(view, hide_index=True, width="stretch",
                      column_config={"% of pages": st.column_config.ProgressColumn(format="percent", min_value=0,
                                                                                     max_value=1)})
 
-        st.markdown("#### Issue details")
+        ui.section("Issue details", "Pick an issue to see why it matters, how to fix it and every affected URL.")
         names = view["issue"].tolist() or [i["issue"] for i in issues]
-        pick = st.selectbox("Choose an issue", names,
-                            format_func=lambda n: next(f"{PRIORITY_ICON[i['priority']]} {n} ({i['urls']})"
+        pick = st.selectbox("Choose an issue", names, label_visibility="collapsed",
+                            format_func=lambda n: next(f"{i['priority']}  ·  {n}  ({i['urls']})"
                                                        for i in issues if i["issue"] == n))
         it = next(i for i in issues if i["issue"] == pick)
-        with st.container(border=True):
-            st.markdown(f"**{PRIORITY_ICON[it['priority']]} {it['issue']}** · {it['category']} · "
-                        f"{it['priority']} priority · {it['urls']} rows")
-            st.write(it["description"])
-            st.markdown(f"**How to fix:** {it['fix']}")
+        st.html(
+            f'<div class="tk-card" style="margin-bottom:12px">'
+            f'<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">'
+            f'{ui.badge(it["priority"], ui.PRIORITY_TONE[it["priority"]])}{ui.badge(it["category"], "neutral")}'
+            f'<span class="tk-row-detail" style="margin-left:auto">{it["urls"]:,} rows</span></div>'
+            f'<div class="tk-row-title" style="font-size:1.1rem">{ui.esc(it["issue"])}</div>'
+            f'<div class="tk-row-detail" style="margin-top:6px">{ui.esc(it["description"])}</div>'
+            f'<div class="tk-row-tip" style="margin-top:10px"><b>How to fix:</b> {ui.esc(it["fix"])}</div></div>')
         st.dataframe(it["rows"], hide_index=True, width="stretch")
         st.download_button("Download this issue (CSV)", it["rows"].to_csv(index=False),
                            f"{it['issue'].lower().replace(' ', '_').replace('/', '-')}.csv")
@@ -104,7 +127,7 @@ with tab_issues:
 # ---------------------------------------------------------------- all pages
 with tab_pages:
     internal = pages[~pages["external"]].drop(columns=["external", "text_hash"], errors="ignore")
-    show = st.radio("Show", ["HTML pages", "All internal URLs", "Non-200 URLs"], horizontal=True)
+    show = st.segmented_control("Show", ["HTML pages", "All internal URLs", "Non-200 URLs"], default="HTML pages") or "HTML pages"
     if show == "HTML pages":
         table = internal[internal["is_html"].fillna(False).astype(bool)]
     elif show == "Non-200 URLs":
@@ -149,29 +172,29 @@ with tab_links:
 with tab_overview:
     a, b = st.columns(2)
     with a:
-        st.markdown("**Response codes**")
+        ui.section("Response codes")
         sc = pages[~pages["external"]]["status"].astype(str)
         grp = sc.str.replace(r"^(\d)\d\d$", r"\1xx", regex=True)
-        st.bar_chart(grp.value_counts().rename_axis("status").reset_index(name="urls"), x="status", y="urls")
+        st.bar_chart(grp.value_counts().rename_axis("status").reset_index(name="urls"), x="status", y="urls", color=ui.ORANGE)
     with b:
-        st.markdown("**Crawl depth** (clicks from start page)")
+        ui.section("Crawl depth", "Clicks from the start page")
         if "depth" in html:
             st.bar_chart(html["depth"].value_counts().sort_index().rename_axis("depth").reset_index(name="pages"),
-                         x="depth", y="pages")
+                         x="depth", y="pages", color=ui.ORANGE)
     c, d = st.columns(2)
     with c:
-        st.markdown("**Issues by category**")
+        ui.section("Issues by category")
         if issues:
             bycat = pd.DataFrame([{"category": i["category"], "priority": i["priority"], "urls": i["urls"]}
                                   for i in issues])
             st.bar_chart(bycat, x="category", y="urls", color="priority", horizontal=True)
     with d:
-        st.markdown("**Response time** (ms, HTML pages)")
+        ui.section("Response time", "Milliseconds, HTML pages")
         if "response_ms" in html and len(html):
             bins = pd.cut(html["response_ms"], [0, 250, 500, 1000, 2000, float("inf")],
                           labels=["<250", "250–500", "500–1000", "1000–2000", "2000+"])
             st.bar_chart(bins.value_counts().sort_index().rename_axis("ms").reset_index(name="pages"),
-                         x="ms", y="pages")
+                         x="ms", y="pages", color=ui.ORANGE)
     st.markdown(f"**Sitemap:** {'found, ' + format(len(res.sitemap_urls), ',') + ' URLs' if res.sitemap_found else 'not found'}"
                 f" · **robots.txt:** {'found' if res.robots_found else 'not found'}")
 
@@ -193,6 +216,6 @@ with tab_export:
                 i["rows"].to_excel(xw, sheet_name=name, index=False)
             pages.drop(columns=["text_hash"], errors="ignore").to_excel(xw, sheet_name="All URLs", index=False)
             res.links.to_excel(xw, sheet_name="All links", index=False)
-        st.download_button("⬇️ Download Excel report", buf.getvalue(),
+        st.download_button("Download Excel report", buf.getvalue(),
                            f"seo_audit_{time.strftime('%Y%m%d')}.xlsx",
                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")

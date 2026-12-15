@@ -5,11 +5,11 @@ import pandas as pd
 import requests
 import streamlit as st
 
+import ui
 from seo_utils import append_history, history_location, load_history, normalize_url
 
-st.set_page_config(page_title="PageSpeed Monitor", page_icon="⚡", layout="wide")
-st.title("⚡ PageSpeed & Core Web Vitals Monitor")
-st.caption("Runs Google PageSpeed Insights on your URLs, saves every run, and charts the trend.")
+ui.header("PageSpeed", "Google PageSpeed Insights scores and Core Web Vitals for mobile and desktop. "
+          "Every run is saved so you can track the trend.", eyebrow="Site analysis")
 
 API = "https://www.googleapis.com/pagespeedonline/v5/runPagespeed"
 HISTORY_FILE = "pagespeed_history.csv"
@@ -24,7 +24,7 @@ def default_key() -> str:
     return key or os.environ.get("PAGESPEED_API_KEY", "")
 
 
-with st.expander("🔑 API key", expanded=not default_key()):
+with st.expander("Google API key", expanded=not default_key()):
     st.write("PageSpeed works without a key, but Google throttles keyless requests heavily. "
              "Get a free key at **Google Cloud Console → APIs & Services → Credentials**, and enable the "
              "*PageSpeed Insights API*. Paste it here, or set `PAGESPEED_API_KEY` in your environment "
@@ -88,19 +88,28 @@ def summarize(url: str, strategy: str, j: dict) -> tuple[dict, list[dict]]:
     return row, opps
 
 
-def color(score):
-    if score is None or pd.isna(score):
-        return "—"
-    return f"{'🟢' if score >= 90 else '🟠' if score >= 50 else '🔴'} {int(score)}"
+def vital_tone(value, good, poor) -> str:
+    """Core Web Vitals rating: good / needs improvement / poor."""
+    if value is None or pd.isna(value):
+        return "neutral"
+    return "good" if value <= good else "warn" if value <= poor else "bad"
+
+
+def fmt(value, pattern, missing="–"):
+    return missing if value is None or pd.isna(value) else pattern.format(value)
 
 
 tab_run, tab_hist = st.tabs(["Run a test", "History & trends"])
 
 with tab_run:
+    auto_url = st.session_state.pop("autorun_url", "")
     with st.form("psi_form"):
-        urls_in = st.text_area("URLs (one per line)", placeholder="https://example.com\nhttps://example.com/pricing")
-        strategies = st.multiselect("Device", ["mobile", "desktop"], default=["mobile"])
-        go = st.form_submit_button("Run PageSpeed test", type="primary")
+        c1, c2 = st.columns([3, 1])
+        urls_in = c1.text_area("URLs (one per line)", value=auto_url, height=110,
+                               placeholder="https://example.com\nhttps://example.com/pricing")
+        strategies = c2.multiselect("Device", ["mobile", "desktop"], default=["mobile"])
+        go = c2.form_submit_button("Run test", type="primary", width="stretch")
+    go = go or bool(auto_url)
 
     if go:
         urls = [normalize_url(u) for u in urls_in.splitlines() if u.strip()]
@@ -130,24 +139,38 @@ with tab_run:
             if "429" in e or "Quota" in e:
                 st.caption("Google is rate-limiting keyless requests. Add an API key above.")
         for row in rows:
-            with st.container(border=True):
-                st.subheader(f"{row['url']} · {row['strategy']}")
+            with ui.card():
+                st.html(f'<div style="display:flex;gap:10px;align-items:center">'
+                        f'<span class="tk-row-title" style="font-size:1.1rem">{ui.esc(row["url"])}</span>'
+                        f'{ui.badge(row["strategy"].title(), "accent")}</div>')
                 c = st.columns(4)
                 for col, cat in zip(c, CATEGORIES):
-                    col.metric(cat.replace("-", " ").title(), color(row[cat]))
-                st.markdown("**Core Web Vitals: real users (field data, last 28 days)**: "
-                            f"`{row['cwv_assessment']}`")
-                f = st.columns(3)
-                f[0].metric("LCP", f"{row['field_lcp_s']} s" if row["field_lcp_s"] else "—", help="Good ≤ 2.5 s")
-                f[1].metric("INP", f"{row['field_inp_ms']} ms" if row["field_inp_ms"] else "—", help="Good ≤ 200 ms")
-                f[2].metric("CLS", row["field_cls"] if row["field_cls"] is not None else "—", help="Good ≤ 0.1")
-                st.markdown("**Lab test (this run)**")
-                l = st.columns(5)
-                l[0].metric("LCP", f"{row['lab_lcp_s']:.1f} s" if row["lab_lcp_s"] else "—")
-                l[1].metric("FCP", f"{row['lab_fcp_s']:.1f} s" if row["lab_fcp_s"] else "—")
-                l[2].metric("TBT", f"{row['lab_tbt_ms']:.0f} ms" if row["lab_tbt_ms"] is not None else "—")
-                l[3].metric("CLS", f"{row['lab_cls']:.3f}" if row["lab_cls"] is not None else "—")
-                l[4].metric("Speed Index", f"{row['lab_speed_index_s']:.1f} s" if row["lab_speed_index_s"] else "—")
+                    with col:
+                        ui.gauge(row[cat], cat.replace("-", " ").title(), size=150)
+                ui.section("Core Web Vitals: real users",
+                           "Field data from Chrome users over the last 28 days. Assessment: "
+                           + str(row["cwv_assessment"]).replace("_", " ").title())
+                ui.kpi_row([
+                    {"label": "Largest Contentful Paint", "value": fmt(row["field_lcp_s"], "{} s"),
+                     "tone": vital_tone(row["field_lcp_s"], 2.5, 4.0), "note": "Good: 2.5 s or less"},
+                    {"label": "Interaction to Next Paint", "value": fmt(row["field_inp_ms"], "{:.0f} ms"),
+                     "tone": vital_tone(row["field_inp_ms"], 200, 500), "note": "Good: 200 ms or less"},
+                    {"label": "Cumulative Layout Shift", "value": fmt(row["field_cls"], "{}"),
+                     "tone": vital_tone(row["field_cls"], 0.1, 0.25), "note": "Good: 0.1 or less"},
+                ])
+                ui.section("Lab test", "Simulated load from this run")
+                ui.kpi_row([
+                    {"label": "LCP", "value": fmt(row["lab_lcp_s"], "{:.1f} s"),
+                     "tone": vital_tone(row["lab_lcp_s"], 2.5, 4.0)},
+                    {"label": "FCP", "value": fmt(row["lab_fcp_s"], "{:.1f} s"),
+                     "tone": vital_tone(row["lab_fcp_s"], 1.8, 3.0)},
+                    {"label": "Total Blocking Time", "value": fmt(row["lab_tbt_ms"], "{:.0f} ms"),
+                     "tone": vital_tone(row["lab_tbt_ms"], 200, 600)},
+                    {"label": "CLS", "value": fmt(row["lab_cls"], "{:.3f}"),
+                     "tone": vital_tone(row["lab_cls"], 0.1, 0.25)},
+                    {"label": "Speed Index", "value": fmt(row["lab_speed_index_s"], "{:.1f} s"),
+                     "tone": vital_tone(row["lab_speed_index_s"], 3.4, 5.8)},
+                ])
                 opps = all_opps.get((row["url"], row["strategy"]), [])
                 if opps:
                     with st.expander(f"Top opportunities ({len(opps)})"):
@@ -165,7 +188,7 @@ with tab_hist:
                                                       "field_lcp_s", "field_inp_ms", "field_cls"])
         view = hist[(hist["url"] == url_pick) & (hist["strategy"] == strat_pick)].copy()
         view["timestamp"] = pd.to_datetime(view["timestamp"])
-        st.line_chart(view.set_index("timestamp")[[metric]])
+        st.line_chart(view.set_index("timestamp")[[metric]], color=ui.ORANGE)
         st.dataframe(hist.sort_values("timestamp", ascending=False), width="stretch", hide_index=True)
         st.download_button("Download history (CSV)", hist.to_csv(index=False), "pagespeed_history.csv")
         st.caption(f"Saved in: {history_location(HISTORY_FILE)}")
