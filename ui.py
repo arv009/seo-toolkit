@@ -299,8 +299,8 @@ TOOLS = [
      "Group keywords into topics, tag search intent and map each cluster to a page."),
     ("pages/8_AI_Writer.py", "AI SEO Writer", "edit_note", "Keywords & content", "ai-writer",
      "Write SEO-optimized articles and pages with Claude, then check them against on-page rules."),
-    ("pages/6_Schema_Generator.py", "Schema & Meta Tags", "data_object", "Keywords & content", "schema",
-     "Generate JSON-LD structured data and meta tags with a live search result preview."),
+    ("pages/6_Schema_Generator.py", "Schema Generator", "data_object", "Keywords & content", "schema",
+     "Generate ready-to-paste JSON-LD structured data for articles, products, businesses and more."),
     ("pages/7_AI_Visibility.py", "AI Visibility", "smart_toy", "AI search", "ai-visibility",
      "Track how often ChatGPT, Claude, Gemini and Perplexity mention your brand versus competitors."),
 ]
