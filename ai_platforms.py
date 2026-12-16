@@ -9,7 +9,8 @@ import requests
 
 from seo_utils import _secret
 
-DEFAULT_MODELS = {"ChatGPT": "gpt-5.5", "Perplexity": "sonar", "Gemini": "gemini-3.6-flash"}
+# Cheapest models that can search the web: these only check whether answers mention your brand.
+DEFAULT_MODELS = {"ChatGPT": "gpt-6-luna", "Perplexity": "sonar", "Gemini": "gemini-3.1-flash-lite"}
 KEYS = {"ChatGPT": "OPENAI_API_KEY", "Perplexity": "PERPLEXITY_API_KEY", "Gemini": "GEMINI_API_KEY",
         "Google AI Overview": "SERPAPI_API_KEY"}
 MODEL_SETTINGS = {"ChatGPT": "OPENAI_MODEL", "Perplexity": "PERPLEXITY_MODEL", "Gemini": "GEMINI_MODEL"}

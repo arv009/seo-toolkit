@@ -108,13 +108,15 @@ with tab_audit:
         else:
             pick = st.pills("Run on", auto_able, selection_mode="multi", default=auto_able, key=f"ai_pick_{sig}")
             a, b = st.columns([2.2, 1], vertical_alignment="bottom")
-            model = a.selectbox("Claude model", list(ai_check.MODELS), format_func=ai_check.MODELS.get,
-                                disabled="Claude" not in (pick or []))
+            model = ai_check.MODEL
+            a.caption("Uses each platform's cheapest model with web search: Claude Haiku 5.5, ChatGPT "
+                      f"{ai_platforms.model('ChatGPT')}, Perplexity {ai_platforms.model('Perplexity')}, "
+                      f"Gemini {ai_platforms.model('Gemini')}.")
             n_jobs = len(prompts) * len(pick or [])
             run = b.button(f"Run {n_jobs} answer{'s' if n_jobs != 1 else ''}", type="primary",
                            icon=":material/play_arrow:", width="stretch", disabled=not pick)
-            st.caption("Uses your own keys from Settings and is billed to those accounts: roughly 1-5 US cents per "
-                       "prompt per platform (less on Haiku and Perplexity Sonar), and 1 SerpApi search per prompt for "
+            st.caption("Uses your own keys from Settings and is billed to those accounts: roughly 1-2 US cents per "
+                       "prompt per platform (mostly the web search fee), and 1 SerpApi search per prompt for "
                        "Google AI Overview. Answers vary from run to run, so compare trends rather than single runs."
                        + (f" Not connected, tick by hand: {', '.join(manual_only)}." if manual_only else ""))
             if run:

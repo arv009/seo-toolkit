@@ -1,9 +1,7 @@
 """Run AI Visibility prompts on Claude with web search, and check which brands each answer mentions."""
 import re
 
-MODELS = {"claude-opus-5-5": "Claude Opus 5.5 (closest to what claude.ai users see)",
-          "claude-sonnet-5-5": "Claude Sonnet 5.5 (faster, cheaper)",
-          "claude-haiku-5-5": "Claude Haiku 5.5 (cheapest)"}
+MODEL = "claude-haiku-5-5"  # cheapest Claude model with web search; only used to check mentions
 FALLBACK_OK = {"claude-opus-5-5", "claude-sonnet-5-5"}  # models that accept server-side refusal fallbacks
 WEB_SEARCH = {"type": "web_search_20260318", "name": "web_search", "max_uses": 5}
 
